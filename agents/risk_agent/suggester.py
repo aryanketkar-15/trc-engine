@@ -267,15 +267,24 @@ def _impact_values(impact: object) -> object:
     }
 
 
+class _NoImpactRatedError(ValueError):
+    """The model answered, but left all four impact axes empty."""
+
+
 def _parse(raw: str, valid: dict[str, list[str]], tid: str) -> RiskInput:
     data = json.loads(extract_json_text(raw))
     feas = data["feasibility"]
     for key, allowed in valid.items():
         if feas[key] not in allowed:
             raise ValueError(f"{key}='{feas[key]}' not in {allowed}")
+    impact = ImpactRatings.model_validate(_impact_values(data["impact"]))
+    axes = (impact.safety, impact.financial, impact.operational, impact.privacy)
+    if all(v is None for v in axes):
+        # the rules need at least one rated axis; an answer without any cannot be scored
+        raise _NoImpactRatedError("the model rated no impact axis")
     return RiskInput(
         tid=tid,
-        impact=ImpactRatings.model_validate(_impact_values(data["impact"])),
+        impact=impact,
         feasibility_factors=FeasibilityFactors.model_validate(feas),
         ai_suggested=True,
         suggestion_basis=f"LLM suggestion: {str(data.get('reason', '')).strip()[:400]}",
@@ -336,4 +345,6 @@ def suggest(
         return _parse(raw, valid_factor_values, scenario.tid)
     except (LLMClientError, ValueError, KeyError, json.JSONDecodeError) as exc:
         logger.warning("risk suggestion fell back to rules for %s: %s", scenario.tid, exc)
-        return _fallback(scenario, asset, feedback, previous, "LLM unavailable")
+        no_impact = isinstance(exc, _NoImpactRatedError)
+        why = "model rated no impact axis" if no_impact else "LLM unavailable"
+        return _fallback(scenario, asset, feedback, previous, why)
