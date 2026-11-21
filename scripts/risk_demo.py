@@ -305,7 +305,10 @@ def main() -> int:
                 assessment = engine.score(threat, ri, ratings)
             except RatingsError as exc:
                 console.print(f"[red]{exc}[/red]")
-                ri = edit_input(threat.tid, ratings, ri)
+                if args.auto:  # no one is there to type: use the rule default instead of asking
+                    ri = suggester.deterministic_suggestion(threat, assets.get(threat.asset_id))
+                else:
+                    ri = edit_input(threat.tid, ratings, ri)
                 continue
             show_score(assessment)
             if args.auto:
