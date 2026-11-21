@@ -473,6 +473,23 @@ _REQUIRED_RESPONSE_KEYS = frozenset(
 )
 
 
+def _as_list(data: object) -> object:
+    """Accept the two common ways a small model wraps the list, and nothing else.
+
+    A single scenario object (a one-step path), or an object whose only list value holds the
+    scenarios (for example ``{"scenarios": [...]}``). Anything else is returned unchanged and
+    is rejected by the caller as before.
+    """
+    if not isinstance(data, dict):
+        return data
+    if _REQUIRED_RESPONSE_KEYS <= data.keys():
+        return [data]
+    lists = [v for v in data.values() if isinstance(v, list)]
+    if len(lists) == 1 and all(isinstance(i, dict) for i in lists[0]):
+        return lists[0]
+    return data
+
+
 def _parse_llm_response(raw: str, path: AttackPath, run_id: str) -> list[dict]:  # type: ignore[type-arg]
     """Parse the LLM's raw JSON response into a list of scenario dicts.
 
@@ -502,6 +519,7 @@ def _parse_llm_response(raw: str, path: AttackPath, run_id: str) -> list[dict]: 
             f"Raw (first 200 chars): {raw[:200]!r}"
         ) from exc
 
+    data = _as_list(data)
     if not isinstance(data, list):
         raise LLMResponseError(
             f"[run={run_id}, path={path.path_id}] "

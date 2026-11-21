@@ -196,6 +196,21 @@ class TestParseLlmResponse(unittest.TestCase):
         with pytest.raises(LLMResponseError, match="Expected JSON array"):
             _parse_llm_response(raw, self.path, self.run_id)
 
+    def test_a_single_scenario_object_is_wrapped_into_a_list(self):
+        raw = json.dumps(_make_valid_llm_item())  # a model answers with the object, not the array
+        result = _parse_llm_response(raw, self.path, self.run_id)
+        assert len(result) == 1 and result[0]["asset_id"] == "ASSET-001"
+
+    def test_an_object_that_holds_the_list_is_unwrapped(self):
+        raw = json.dumps({"scenarios": [_make_valid_llm_item()]})
+        result = _parse_llm_response(raw, self.path, self.run_id)
+        assert len(result) == 1
+
+    def test_an_object_with_two_lists_is_still_rejected(self):
+        raw = json.dumps({"a": [_make_valid_llm_item()], "b": [_make_valid_llm_item()]})
+        with pytest.raises(LLMResponseError, match="Expected JSON array"):
+            _parse_llm_response(raw, self.path, self.run_id)
+
     def test_raises_on_missing_required_key(self):
         item = _make_valid_llm_item()
         del item["applicability_reason"]
