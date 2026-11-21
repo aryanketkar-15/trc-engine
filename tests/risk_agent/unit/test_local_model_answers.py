@@ -183,3 +183,20 @@ def test_a_wrong_feasibility_value_is_still_rejected_and_falls_back(fake_ollama,
     result = suggester.suggest(_threat(), None, valid)
     assert "rule-based" in (result.suggestion_basis or "")
     assert not (result.suggestion_basis or "").startswith("LLM suggestion")
+
+
+def test_an_answer_with_no_impact_axis_uses_the_rule_default_and_can_be_scored(fake_ollama) -> None:
+    """The crash seen on a local model: all four axes empty -> RatingsError in an automatic run."""
+    from agents.risk_agent import engine
+
+    valid = {k: list(v) for k, v in Ratings.load().points.items()}
+    fake_ollama.mode = "plain"
+    fake_ollama.answer = _answer_with(
+        valid, {"safety": None, "financial": "Null", "operational": "N/A", "privacy": None}
+    )
+    threat = _threat()
+    result = suggester.suggest(threat, None, valid)
+    assert "rule-based" in (result.suggestion_basis or "")
+    assert "model rated no impact axis" in (result.suggestion_basis or "")
+    # the suggestion can be scored, so nothing has to be typed in
+    engine.score(threat, result, Ratings.load())
