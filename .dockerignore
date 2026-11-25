@@ -1,0 +1,15 @@
+.git
+.env
+*.env
+secrets
+logs
+demo_output
+docs
+tests
+kb/data/full
+kb/data/standards
+**/__pycache__
+*.pyc
+SCRS_state.json
+*.json.bak
+*.json.lock
