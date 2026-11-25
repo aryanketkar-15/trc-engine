@@ -1,0 +1,59 @@
+{
+  "session_id": "d4a7338c-9312-4031-a928-de0bf8c9885f",
+  "project_id": "Connected-Smart-Door-Lock-product-code-CSDL-100",
+  "usecase_id": "UC-03",
+  "_source": "Team 2 (TRC engine)",
+  "asset_version": 1,
+  "threats": [
+    {
+      "id": "T1",
+      "scenario": "tampering with secure storage",
+      "asset_ids": [
+        "AS-2"
+      ],
+      "stride": [
+        "T"
+      ],
+      "attack_vector": "secure storage",
+      "references": [
+        {
+          "source": "STRIDE",
+          "reference_id": "STRIDE-T-001"
+        }
+      ],
+      "team2_tid": "THR-PATH-A2DAF21A-002",
+      "confidence": 0.7538809478282928,
+      "validation_status": "passed",
+      "applicability_reason": "The asset is a 'data store secure storage' that can be accessed and modified, allowing an attacker to tamper with the stored device keys.",
+      "citation": "STRIDE-T-001: Tampering with Firmware Parameters via Unprotected Storage",
+      "kb_snapshot_version": "kb-2300-31033c66edc7",
+      "approved_by": "local:aryan (unverified)",
+      "approved_at": "2026-11-21T17:12:18.691381+00:00"
+    },
+    {
+      "id": "T2",
+      "scenario": "plaintext data exposure from update record",
+      "asset_ids": [
+        "AS-1"
+      ],
+      "stride": [
+        "I"
+      ],
+      "attack_vector": "update record in audit log",
+      "references": [
+        {
+          "source": "CAPEC",
+          "reference_id": "CAPEC-545"
+        }
+      ],
+      "team2_tid": "THR-PATH-4E8E0157-006",
+      "confidence": 0.6768619312726303,
+      "validation_status": "passed",
+      "applicability_reason": "The update record contains sensitive information that could be leaked if an adversary gains read access to the audit log.",
+      "citation": "CAPEC-545: Pull Data from System Resources",
+      "kb_snapshot_version": "kb-2300-31033c66edc7",
+      "approved_by": "local:aryan (unverified)",
+      "approved_at": "2026-11-21T17:12:18.691381+00:00"
+    }
+  ]
+}

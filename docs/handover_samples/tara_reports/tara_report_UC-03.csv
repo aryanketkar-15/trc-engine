@@ -1,0 +1,3 @@
+asset_id,rank,tid,stride,attack,kb_reference,overall_impact,attack_feasibility,risk,risk_adjusted,treatment,rationale,residual_risk,needs_requirement,attacker_class,jil_attack_potential,assurance_component,sesip_level,cc_eal,approved_by
+AS-1,1,THR-PATH-4E8E0157-006,InformationDisclosure,plaintext data exposure from update record,CAPEC-545,Major,Medium,High,False,Reduce,Add a control that removes the attack path.,Medium,True,Moderate,High,AVA_VAN.4,SESIP 4,EAL4+,Aryan
+AS-2,1,THR-PATH-A2DAF21A-002,Tampering,tampering with secure storage,STRIDE-T-001,Severe,Low,Medium,False,Reduce,Add a control that removes the attack path.,Low,True,Moderate,High,AVA_VAN.4,SESIP 4,EAL4+,Aryan

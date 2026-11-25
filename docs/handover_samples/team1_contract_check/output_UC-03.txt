@@ -1,0 +1,67 @@
+
+REQUIREMENT  (app.agents.requirement_agent.RequirementAgent)
+  PASS  pure: no database, orchestrator or model-client imports
+  PASS  subclasses BaseAgent
+  PASS  name == 'requirement_agent'
+  PASS  artefact_type == 'requirement'
+  PASS  prompt_template_version is set
+  PASS  run() is keyword-only
+  PASS  run() takes exactly the orchestrator's arguments
+  PASS  run() completes on the SRS fixtures
+  PASS  returns an ArtefactRecord subclass
+  PASS  session_id carried through
+  PASS  0 <= confidence <= 0.95
+  PASS  needs_review is True
+  PASS  content is JSON-serialisable (stored as JSONB)
+  PASS  extra database columns have the right types
+  PASS  audit_meta()['agent'] matches the step
+  PASS  audit_meta() reports the prompt version
+        confidence 0.0 · extra columns {'total_requirements': 2} · model calls 0
+
+TRACE_AUDIT  (app.agents.trace_audit_agent.TraceAuditAgent)
+  PASS  pure: no database, orchestrator or model-client imports
+  PASS  subclasses BaseAgent
+  PASS  name == 'trace_audit_agent'
+  PASS  artefact_type == 'trace_audit'
+  PASS  prompt_template_version is set
+  PASS  run() is keyword-only
+  PASS  run() takes exactly the orchestrator's arguments
+  PASS  run() completes on the SRS fixtures
+  PASS  returns an ArtefactRecord subclass
+  PASS  session_id carried through
+  PASS  0 <= confidence <= 0.95
+  PASS  needs_review is True
+  PASS  content is JSON-serialisable (stored as JSONB)
+  PASS  extra database columns have the right types
+  PASS  audit_meta()['agent'] matches the step
+  PASS  audit_meta() reports the prompt version
+        confidence 0.57 · extra columns {'orphan_count': 4, 'is_tara_report': False} · model calls 0
+
+CONSISTENCY  (app.agents.consistency_agent.ConsistencyAgent)
+  PASS  pure: no database, orchestrator or model-client imports
+  PASS  subclasses BaseAgent
+  PASS  name == 'consistency_agent'
+  PASS  artefact_type == 'consistency'
+  PASS  prompt_template_version is set
+  PASS  run() is keyword-only
+  PASS  run() takes exactly the orchestrator's arguments
+  PASS  run() completes on the SRS fixtures
+  PASS  returns an ArtefactRecord subclass
+  PASS  session_id carried through
+  PASS  0 <= confidence <= 0.95
+  PASS  needs_review is True
+  PASS  content is JSON-serialisable (stored as JSONB)
+  PASS  extra database columns have the right types
+  PASS  audit_meta()['agent'] matches the step
+  PASS  audit_meta() reports the prompt version
+        confidence 0.7125 · extra columns {'issues_found': 4, 'issues_resolved': 0} · model calls 0
+
+GROUND TRUTH — SRS §2.8 / §2.9 (information, not pass/fail)
+  requirements        2 produced, 6 in the SRS
+  threats covered     ['T1', 'T2'] (SRS: ['T1', 'T2', 'T3', 'T4', 'T5', 'T6'])
+  wording             2 requirement(s) still placeholder text
+  trace rows          0/6 SRS rows reproduced; extra: [('AS-1', 'T2'), ('AS-2', 'T1')]
+  orphans             [('asset', 'AS-3'), ('asset', 'AS-4'), ('asset', 'AS-5'), ('asset', 'AS-6')]
+  consistency issues  [('orphan', ['AS-3']), ('orphan', ['AS-4']), ('orphan', ['AS-5']), ('orphan', ['AS-6'])]
+
+CONTRACT PASSED

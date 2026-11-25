@@ -1,0 +1,105 @@
+{
+  "session_id": "d4a7338c-9312-4031-a928-de0bf8c9885f",
+  "project_id": "Connected-Smart-Door-Lock-product-code-CSDL-100",
+  "usecase_id": "UC-02",
+  "_source": "Team 2 (TRC engine)",
+  "threat_version": 4,
+  "risks": [
+    {
+      "threat_id": "T1",
+      "impact": {
+        "safety": null,
+        "financial": null,
+        "operational": "Major",
+        "privacy": null
+      },
+      "overall_impact": "Major",
+      "attack_feasibility": "Low",
+      "risk_level": "Medium",
+      "treatment": "Reduce",
+      "treatment_source": "Decided by Aryan: Add a control that removes the attack path.",
+      "risk_id": "RISK-THR-PATH-12275483-002",
+      "computed_risk_level": "Medium",
+      "adjusted": false,
+      "adjustment_reason": null,
+      "residual_risk": "Low",
+      "rank_in_asset": 1,
+      "justification": "Impact: Operational Major. Overall impact is Major (highest axis: Operational). Attack feasibility is Low: elapsed_time 1_month (4), expertise proficient (3), knowledge sensitive (7), window moderate (4), equipment specialized (4) add up to 22 points. Risk matrix: Major impact with Low feasibility gives Medium risk. AI suggestion: LLM suggestion: The e-key's validity and permissions can be altered via user-controlled SQL primary keys in the cloud, allowing attackers to grant unauthorized access.",
+      "feasibility_points": 22,
+      "ratings_version": "v1",
+      "approved_by": "Aryan"
+    },
+    {
+      "threat_id": "T2",
+      "impact": {
+        "safety": null,
+        "financial": null,
+        "operational": "Major",
+        "privacy": null
+      },
+      "overall_impact": "Major",
+      "attack_feasibility": "Medium",
+      "risk_level": "High",
+      "treatment": "Reduce",
+      "treatment_source": "Decided by Aryan: Add a control that removes the attack path.",
+      "risk_id": "RISK-THR-PATH-44CBC376-003",
+      "computed_risk_level": "High",
+      "adjusted": false,
+      "adjustment_reason": null,
+      "residual_risk": "Medium",
+      "rank_in_asset": 1,
+      "justification": "Impact: Operational Major. Overall impact is Major (highest axis: Operational). Attack feasibility is Medium: elapsed_time 2_months (7), expertise proficient (3), knowledge restricted (3), window moderate (4), equipment standard (0) add up to 17 points. Risk matrix: Major impact with Medium feasibility gives High risk. AI suggestion: LLM suggestion: The attack targets the guest data sent over HTTPS from the mobile app to the cloud, which could allow an attacker to impersonate the guest and receive the e-key, leading to major operational impact. The attack is feasible with moderate expertise and knowledge of the HTTPS flow, and can be carried out in 2 months with standard equipment.",
+      "feasibility_points": 17,
+      "ratings_version": "v1",
+      "approved_by": "Aryan"
+    },
+    {
+      "threat_id": "T3",
+      "impact": {
+        "safety": null,
+        "financial": null,
+        "operational": "Major",
+        "privacy": null
+      },
+      "overall_impact": "Major",
+      "attack_feasibility": "Low",
+      "risk_level": "Medium",
+      "treatment": "Reduce",
+      "treatment_source": "Decided by Aryan: Add a control that removes the attack path.",
+      "risk_id": "RISK-THR-PATH-15B8D8DC-004",
+      "computed_risk_level": "Medium",
+      "adjusted": false,
+      "adjustment_reason": null,
+      "residual_risk": "Low",
+      "rank_in_asset": 1,
+      "justification": "Impact: Operational Major. Overall impact is Major (highest axis: Operational). Attack feasibility is Low: elapsed_time 2_months (7), expertise expert (6), knowledge sensitive (7), window difficult (10), equipment standard (0) add up to 30 points. Risk matrix: Major impact with Low feasibility gives Medium risk. AI suggestion: LLM suggestion: An attacker can modify database access control by altering the user-controlled SQL primary key, granting unauthorized access to the guest, which is more than the homeowner chose.",
+      "feasibility_points": 30,
+      "ratings_version": "v1",
+      "approved_by": "Aryan"
+    },
+    {
+      "threat_id": "T4",
+      "impact": {
+        "safety": null,
+        "financial": null,
+        "operational": "Major",
+        "privacy": null
+      },
+      "overall_impact": "Major",
+      "attack_feasibility": "Medium",
+      "risk_level": "High",
+      "treatment": "Reduce",
+      "treatment_source": "Decided by Aryan: Add a control that removes the attack path.",
+      "risk_id": "RISK-THR-PATH-6D641645-005",
+      "computed_risk_level": "High",
+      "adjusted": false,
+      "adjustment_reason": null,
+      "residual_risk": "Medium",
+      "rank_in_asset": 1,
+      "justification": "Impact: Operational Major. Overall impact is Major (highest axis: Operational). Attack feasibility is Medium: elapsed_time 2_months (7), expertise proficient (3), knowledge restricted (3), window easy (1), equipment standard (0) add up to 14 points. Risk matrix: Major impact with Medium feasibility gives High risk. AI suggestion: LLM suggestion: An attacker can manipulate the validity window to issue a longer window, potentially impacting operational security.",
+      "feasibility_points": 14,
+      "ratings_version": "v1",
+      "approved_by": "Aryan"
+    }
+  ]
+}

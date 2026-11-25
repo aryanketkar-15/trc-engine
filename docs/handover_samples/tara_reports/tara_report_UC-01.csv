@@ -1,0 +1,6 @@
+asset_id,rank,tid,stride,attack,kb_reference,overall_impact,attack_feasibility,risk,risk_adjusted,treatment,rationale,residual_risk,needs_requirement,attacker_class,jil_attack_potential,assurance_component,sesip_level,cc_eal,approved_by
+AS-10,1,THR-PATH-90B22B67-001,Tampering,altering stored device keys,STRIDE-T-001,Major,Low,Medium,False,Reduce,Add a control that removes the attack path.,Low,True,Moderate,High,AVA_VAN.4,SESIP 4,EAL4+,Aryan
+AS-11,1,THR-PATH-CB0693CF-005,Spoofing,fake user impersonation of the authenticated session,CAPEC-510,Major,High,High,False,Reduce,Add a control that removes the attack path.,Medium,True,Moderate,High,AVA_VAN.4,SESIP 4,EAL4+,Aryan
+AS-3,1,THR-PATH-85B033BC-006,Spoofing,impersonation through fake BLE MAC address,STRIDE-S-001,Major,Low,Medium,False,Reduce,Add a control that removes the attack path.,Low,True,Moderate,High,AVA_VAN.4,SESIP 4,EAL4+,Aryan
+AS-8,1,THR-PATH-6B4A95AA-002,InformationDisclosure,exposure of permissions and validity to unauthorized access,ATT&CK-T1537,Severe,High,High,False,Reduce,Add a control that removes the attack path.,Medium,True,Moderate,High,AVA_VAN.4,SESIP 4,EAL4+,Aryan
+AS-9,1,THR-PATH-DFF775A6-003,InformationDisclosure,eavesdrop on audit logs,ATT&CK-T1654,Major,High,High,False,Reduce,Add a control that removes the attack path.,Medium,True,Moderate,High,AVA_VAN.4,SESIP 4,EAL4+,Aryan

@@ -1,0 +1,134 @@
+{
+  "session_id": "d4a7338c-9312-4031-a928-de0bf8c9885f",
+  "project_id": "Connected-Smart-Door-Lock-product-code-CSDL-100",
+  "usecase_id": "UC-01",
+  "_source": "Team 2 (TRC engine)",
+  "asset_version": 1,
+  "threats": [
+    {
+      "id": "T1",
+      "scenario": "altering stored device keys",
+      "asset_ids": [
+        "AS-10"
+      ],
+      "stride": [
+        "T"
+      ],
+      "attack_vector": "secure storage to lock firmware interface",
+      "references": [
+        {
+          "source": "STRIDE",
+          "reference_id": "STRIDE-T-001"
+        }
+      ],
+      "team2_tid": "THR-PATH-90B22B67-001",
+      "confidence": 0.7978713334875509,
+      "validation_status": "passed",
+      "applicability_reason": "Device keys are stored in unprotected flash memory, allowing an attacker to modify them via the interface.",
+      "citation": "STRIDE-T-001: Tampering with Firmware Parameters via Unprotected Storage",
+      "kb_snapshot_version": "kb-2300-31033c66edc7",
+      "approved_by": "local:aryan (unverified)",
+      "approved_at": "2026-11-21T17:07:44.696001+00:00"
+    },
+    {
+      "id": "T2",
+      "scenario": "exposure of permissions and validity to unauthorized access",
+      "asset_ids": [
+        "AS-8"
+      ],
+      "stride": [
+        "I"
+      ],
+      "attack_vector": "permissions and validity",
+      "references": [
+        {
+          "source": "ATT&CK",
+          "reference_id": "T1537"
+        }
+      ],
+      "team2_tid": "THR-PATH-6B4A95AA-002",
+      "confidence": 0.7629510164260864,
+      "validation_status": "passed",
+      "applicability_reason": "the data flow e-key database to cloud backend interfaces are accessible over an unspecified protocol, allowing unauthorized access to sensitive information",
+      "citation": "ATT&CK-T1537: Transfer Data to Cloud Account",
+      "kb_snapshot_version": "kb-2300-31033c66edc7",
+      "approved_by": "local:aryan (unverified)",
+      "approved_at": "2026-11-21T17:07:44.697003+00:00"
+    },
+    {
+      "id": "T3",
+      "scenario": "eavesdrop on audit logs",
+      "asset_ids": [
+        "AS-9"
+      ],
+      "stride": [
+        "I"
+      ],
+      "attack_vector": "event, user ID and result in log flow",
+      "references": [
+        {
+          "source": "ATT&CK",
+          "reference_id": "T1654"
+        }
+      ],
+      "team2_tid": "THR-PATH-DFF775A6-003",
+      "confidence": 0.7573526578352648,
+      "validation_status": "passed",
+      "applicability_reason": "The log enumeration attack applies to this asset because it is the target of the enumeration, which involves collecting security event information.",
+      "citation": "ATT&CK-T1654: Log Enumeration",
+      "kb_snapshot_version": "kb-2300-31033c66edc7",
+      "approved_by": "local:aryan (unverified)",
+      "approved_at": "2026-11-21T17:07:44.697003+00:00"
+    },
+    {
+      "id": "T4",
+      "scenario": "fake user impersonation of the authenticated session",
+      "asset_ids": [
+        "AS-11"
+      ],
+      "stride": [
+        "S"
+      ],
+      "attack_vector": "the asset is the user ID, a data flow in the cloud backend to e-key database",
+      "references": [
+        {
+          "source": "CAPEC",
+          "reference_id": "CAPEC-510"
+        }
+      ],
+      "team2_tid": "THR-PATH-CB0693CF-005",
+      "confidence": 0.7385966777801514,
+      "validation_status": "passed",
+      "applicability_reason": "the attack exploits the persistent and implicit trust placed on a trusted user's session to leverage the e-key database",
+      "citation": "CAPEC-510: SaaS User Request Forgery",
+      "kb_snapshot_version": "kb-2300-31033c66edc7",
+      "approved_by": "local:aryan (unverified)",
+      "approved_at": "2026-11-21T17:07:44.697003+00:00"
+    },
+    {
+      "id": "T5",
+      "scenario": "impersonation through fake BLE MAC address",
+      "asset_ids": [
+        "AS-3"
+      ],
+      "stride": [
+        "S"
+      ],
+      "attack_vector": "device keys and pairing info stored in secure storage",
+      "references": [
+        {
+          "source": "STRIDE",
+          "reference_id": "STRIDE-S-001"
+        }
+      ],
+      "team2_tid": "THR-PATH-85B033BC-006",
+      "confidence": 0.7373498685747468,
+      "validation_status": "passed",
+      "applicability_reason": "The attack exploits the pairing info and device keys in the secure storage, which are used for authentication.",
+      "citation": "STRIDE-S-001: Spoofing Identity via BLE Device Impersonation",
+      "kb_snapshot_version": "kb-2300-31033c66edc7",
+      "approved_by": "local:aryan (unverified)",
+      "approved_at": "2026-11-21T17:07:44.697003+00:00"
+    }
+  ]
+}

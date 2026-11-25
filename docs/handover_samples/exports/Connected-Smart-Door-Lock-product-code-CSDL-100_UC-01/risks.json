@@ -1,0 +1,129 @@
+{
+  "session_id": "d4a7338c-9312-4031-a928-de0bf8c9885f",
+  "project_id": "Connected-Smart-Door-Lock-product-code-CSDL-100",
+  "usecase_id": "UC-01",
+  "_source": "Team 2 (TRC engine)",
+  "threat_version": 5,
+  "risks": [
+    {
+      "threat_id": "T1",
+      "impact": {
+        "safety": null,
+        "financial": "Major",
+        "operational": "Major",
+        "privacy": null
+      },
+      "overall_impact": "Major",
+      "attack_feasibility": "Low",
+      "risk_level": "Medium",
+      "treatment": "Reduce",
+      "treatment_source": "Decided by Aryan: Add a control that removes the attack path.",
+      "risk_id": "RISK-THR-PATH-90B22B67-001",
+      "computed_risk_level": "Medium",
+      "adjusted": false,
+      "adjustment_reason": null,
+      "residual_risk": "Low",
+      "rank_in_asset": 1,
+      "justification": "Impact: Financial Major, Operational Major. Overall impact is Major (highest axis: Financial, Operational). Attack feasibility is Low: elapsed_time 1_month (4), expertise expert (6), knowledge sensitive (7), window easy (1), equipment specialized (4) add up to 22 points. Risk matrix: Major impact with Low feasibility gives Medium risk. AI suggestion: LLM suggestion: An attacker can modify stored device keys via the interface, giving them control over the lock, and this could occur within a short time with moderate effort.",
+      "feasibility_points": 22,
+      "ratings_version": "v1",
+      "approved_by": "Aryan"
+    },
+    {
+      "threat_id": "T2",
+      "impact": {
+        "safety": null,
+        "financial": null,
+        "operational": null,
+        "privacy": "Severe"
+      },
+      "overall_impact": "Severe",
+      "attack_feasibility": "High",
+      "risk_level": "High",
+      "treatment": "Reduce",
+      "treatment_source": "Decided by Aryan: Add a control that removes the attack path.",
+      "risk_id": "RISK-THR-PATH-6B4A95AA-002",
+      "computed_risk_level": "High",
+      "adjusted": false,
+      "adjustment_reason": null,
+      "residual_risk": "Medium",
+      "rank_in_asset": 1,
+      "justification": "Impact: Privacy Severe. Overall impact is Severe (highest axis: Privacy). Attack feasibility is High: elapsed_time 2_weeks (2), expertise proficient (3), knowledge public (0), window easy (1), equipment standard (0) add up to 6 points. Risk matrix: Severe impact with High feasibility gives High risk. AI suggestion: LLM suggestion: The data flow to cloud backend interfaces is accessible over an unspecified protocol, allowing unauthorized access to sensitive information, which is a high-risk situation.",
+      "feasibility_points": 6,
+      "ratings_version": "v1",
+      "approved_by": "Aryan"
+    },
+    {
+      "threat_id": "T3",
+      "impact": {
+        "safety": null,
+        "financial": null,
+        "operational": "Major",
+        "privacy": null
+      },
+      "overall_impact": "Major",
+      "attack_feasibility": "High",
+      "risk_level": "High",
+      "treatment": "Reduce",
+      "treatment_source": "Decided by Aryan: Add a control that removes the attack path.",
+      "risk_id": "RISK-THR-PATH-DFF775A6-003",
+      "computed_risk_level": "High",
+      "adjusted": false,
+      "adjustment_reason": null,
+      "residual_risk": "Medium",
+      "rank_in_asset": 1,
+      "justification": "Impact: Operational Major. Overall impact is Major (highest axis: Operational). Attack feasibility is High: elapsed_time 2_months (7), expertise proficient (3), knowledge public (0), window easy (1), equipment standard (0) add up to 11 points. Risk matrix: Major impact with High feasibility gives High risk. AI suggestion: LLM suggestion: An attacker can eavesdrop on audit logs, which contain event, user ID, and result information, making it difficult to reconstruct an intrusion if the logged event is altered.",
+      "feasibility_points": 11,
+      "ratings_version": "v1",
+      "approved_by": "Aryan"
+    },
+    {
+      "threat_id": "T4",
+      "impact": {
+        "safety": null,
+        "financial": null,
+        "operational": "Major",
+        "privacy": null
+      },
+      "overall_impact": "Major",
+      "attack_feasibility": "High",
+      "risk_level": "High",
+      "treatment": "Reduce",
+      "treatment_source": "Decided by Aryan: Add a control that removes the attack path.",
+      "risk_id": "RISK-THR-PATH-CB0693CF-005",
+      "computed_risk_level": "High",
+      "adjusted": false,
+      "adjustment_reason": null,
+      "residual_risk": "Medium",
+      "rank_in_asset": 1,
+      "justification": "Impact: Operational Major. Overall impact is Major (highest axis: Operational). Attack feasibility is High: elapsed_time 1_week (1), expertise proficient (3), knowledge public (0), window unlimited (0), equipment standard (0) add up to 4 points. Risk matrix: Major impact with High feasibility gives High risk. AI suggestion: LLM suggestion: The attack exploits the persistent and implicit trust placed on a trusted user's session to leverage the e-key database, allowing for fake user impersonation of the authenticated session.",
+      "feasibility_points": 4,
+      "ratings_version": "v1",
+      "approved_by": "Aryan"
+    },
+    {
+      "threat_id": "T5",
+      "impact": {
+        "safety": "Major",
+        "financial": "Major",
+        "operational": "Major",
+        "privacy": null
+      },
+      "overall_impact": "Major",
+      "attack_feasibility": "Low",
+      "risk_level": "Medium",
+      "treatment": "Reduce",
+      "treatment_source": "Decided by Aryan: Add a control that removes the attack path.",
+      "risk_id": "RISK-THR-PATH-85B033BC-006",
+      "computed_risk_level": "Medium",
+      "adjusted": false,
+      "adjustment_reason": null,
+      "residual_risk": "Low",
+      "rank_in_asset": 1,
+      "justification": "Impact: Safety Major, Financial Major, Operational Major. Overall impact is Major (highest axis: Safety, Financial, Operational). Attack feasibility is Low: elapsed_time 3_months (10), expertise multiple_experts (8), knowledge sensitive (7), window difficult (10), equipment bespoke (7) add up to 42 points. Risk matrix: Major impact with Low feasibility gives Medium risk. AI suggestion: LLM suggestion: The attack exploits the pairing info and device keys in the secure storage, which are used for authentication, and requires physical access to the device, special equipment, and multiple experts with sensitive knowledge.",
+      "feasibility_points": 42,
+      "ratings_version": "v1",
+      "approved_by": "Aryan"
+    }
+  ]
+}

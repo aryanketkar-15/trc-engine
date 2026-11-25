@@ -1,0 +1,321 @@
+{
+  "project_id": null,
+  "use_case_id": "UC-02",
+  "summary": {
+    "approved_threats": 4,
+    "scored": 4,
+    "not_yet_scored": 0,
+    "risk_levels": {
+      "High": 2,
+      "Medium": 2,
+      "Low": 0
+    },
+    "to_reduce_requirements": 4,
+    "residual_items": 0,
+    "with_resistance_level": 4,
+    "assets_without_threat": 4
+  },
+  "coverage": [
+    {
+      "asset_id": "AS-1",
+      "name": "e-key database",
+      "approved_threats": 0,
+      "rejected_or_discarded": 0,
+      "note": "no approved threat and none was rejected: it was not analysed in this use case, or nothing was generated. Check the run"
+    },
+    {
+      "asset_id": "AS-2",
+      "name": "validity window",
+      "approved_threats": 1,
+      "rejected_or_discarded": 0,
+      "note": ""
+    },
+    {
+      "asset_id": "AS-3",
+      "name": "e-key with permissions and validity",
+      "approved_threats": 1,
+      "rejected_or_discarded": 0,
+      "note": ""
+    },
+    {
+      "asset_id": "AS-4",
+      "name": "permissions and validity",
+      "approved_threats": 0,
+      "rejected_or_discarded": 1,
+      "note": "no approved threat: 1 scenario(s) were rejected or discarded by the reviewer. Add a scenario of your own, or record why no threat applies"
+    },
+    {
+      "asset_id": "AS-5",
+      "name": "guest",
+      "approved_threats": 1,
+      "rejected_or_discarded": 0,
+      "note": ""
+    },
+    {
+      "asset_id": "AS-6",
+      "name": "e-key",
+      "approved_threats": 0,
+      "rejected_or_discarded": 1,
+      "note": "no approved threat: 1 scenario(s) were rejected or discarded by the reviewer. Add a scenario of your own, or record why no threat applies"
+    },
+    {
+      "asset_id": "AS-7",
+      "name": "permissions",
+      "approved_threats": 1,
+      "rejected_or_discarded": 0,
+      "note": ""
+    },
+    {
+      "asset_id": "AS-8",
+      "name": "validity",
+      "approved_threats": 0,
+      "rejected_or_discarded": 0,
+      "note": "no approved threat and none was rejected: it was not analysed in this use case, or nothing was generated. Check the run"
+    }
+  ],
+  "by_asset": {
+    "AS-2": [
+      {
+        "asset_id": "AS-2",
+        "rank": 1,
+        "tid": "THR-PATH-6D641645-005",
+        "stride": "Spoofing",
+        "attack": "forged validity window impersonation",
+        "kb_reference": "CAPEC-389",
+        "overall_impact": "Major",
+        "attack_feasibility": "Medium",
+        "risk": "High",
+        "risk_adjusted": false,
+        "treatment": "Reduce",
+        "rationale": "Add a control that removes the attack path.",
+        "residual_risk": "Medium",
+        "needs_requirement": true,
+        "attacker_class": "Moderate",
+        "jil_attack_potential": "High",
+        "assurance_component": "AVA_VAN.4",
+        "sesip_level": "SESIP 4",
+        "cc_eal": "EAL4+",
+        "approved_by": "Aryan"
+      }
+    ],
+    "AS-3": [
+      {
+        "asset_id": "AS-3",
+        "rank": 1,
+        "tid": "THR-PATH-12275483-002",
+        "stride": "Tampering",
+        "attack": "altering the e-key with its permissions and validity",
+        "kb_reference": "CWE-566",
+        "overall_impact": "Major",
+        "attack_feasibility": "Low",
+        "risk": "Medium",
+        "risk_adjusted": false,
+        "treatment": "Reduce",
+        "rationale": "Add a control that removes the attack path.",
+        "residual_risk": "Low",
+        "needs_requirement": true,
+        "attacker_class": "Moderate",
+        "jil_attack_potential": "High",
+        "assurance_component": "AVA_VAN.4",
+        "sesip_level": "SESIP 4",
+        "cc_eal": "EAL4+",
+        "approved_by": "Aryan"
+      }
+    ],
+    "AS-5": [
+      {
+        "asset_id": "AS-5",
+        "rank": 1,
+        "tid": "THR-PATH-44CBC376-003",
+        "stride": "Spoofing",
+        "attack": "Impersonation of the guest data in the HTTPS flow",
+        "kb_reference": "CAPEC-389",
+        "overall_impact": "Major",
+        "attack_feasibility": "Medium",
+        "risk": "High",
+        "risk_adjusted": false,
+        "treatment": "Reduce",
+        "rationale": "Add a control that removes the attack path.",
+        "residual_risk": "Medium",
+        "needs_requirement": true,
+        "attacker_class": "Moderate",
+        "jil_attack_potential": "High",
+        "assurance_component": "AVA_VAN.4",
+        "sesip_level": "SESIP 4",
+        "cc_eal": "EAL4+",
+        "approved_by": "Aryan"
+      }
+    ],
+    "AS-7": [
+      {
+        "asset_id": "AS-7",
+        "rank": 1,
+        "tid": "THR-PATH-15B8D8DC-004",
+        "stride": "Tampering",
+        "attack": "modification of database access control",
+        "kb_reference": "CWE-566",
+        "overall_impact": "Major",
+        "attack_feasibility": "Low",
+        "risk": "Medium",
+        "risk_adjusted": false,
+        "treatment": "Reduce",
+        "rationale": "Add a control that removes the attack path.",
+        "residual_risk": "Low",
+        "needs_requirement": true,
+        "attacker_class": "Moderate",
+        "jil_attack_potential": "High",
+        "assurance_component": "AVA_VAN.4",
+        "sesip_level": "SESIP 4",
+        "cc_eal": "EAL4+",
+        "approved_by": "Aryan"
+      }
+    ]
+  },
+  "requirements_needed": [
+    "THR-PATH-6D641645-005",
+    "THR-PATH-12275483-002",
+    "THR-PATH-44CBC376-003",
+    "THR-PATH-15B8D8DC-004"
+  ],
+  "residual_risk": [],
+  "not_yet_scored": [],
+  "protection_targets": {
+    "per_asset": {
+      "AS-1": {
+        "attacker_class": "Moderate",
+        "required_resistance": "Resistant to Moderate attackers",
+        "jil_attack_potential": "High",
+        "assurance_component": "AVA_VAN.4",
+        "sesip_level": "SESIP 4",
+        "cc_eal": "EAL4+",
+        "driven_by": [
+          "THR-PATH-4E8E0157-006"
+        ]
+      },
+      "AS-10": {
+        "attacker_class": "Moderate",
+        "required_resistance": "Resistant to Moderate attackers",
+        "jil_attack_potential": "High",
+        "assurance_component": "AVA_VAN.4",
+        "sesip_level": "SESIP 4",
+        "cc_eal": "EAL4+",
+        "driven_by": [
+          "THR-PATH-90B22B67-001"
+        ]
+      },
+      "AS-11": {
+        "attacker_class": "Moderate",
+        "required_resistance": "Resistant to Moderate attackers",
+        "jil_attack_potential": "High",
+        "assurance_component": "AVA_VAN.4",
+        "sesip_level": "SESIP 4",
+        "cc_eal": "EAL4+",
+        "driven_by": [
+          "THR-PATH-CB0693CF-005"
+        ]
+      },
+      "AS-2": {
+        "attacker_class": "Moderate",
+        "required_resistance": "Resistant to Moderate attackers",
+        "jil_attack_potential": "High",
+        "assurance_component": "AVA_VAN.4",
+        "sesip_level": "SESIP 4",
+        "cc_eal": "EAL4+",
+        "driven_by": [
+          "THR-PATH-6D641645-005",
+          "THR-PATH-A2DAF21A-002"
+        ]
+      },
+      "AS-3": {
+        "attacker_class": "Moderate",
+        "required_resistance": "Resistant to Moderate attackers",
+        "jil_attack_potential": "High",
+        "assurance_component": "AVA_VAN.4",
+        "sesip_level": "SESIP 4",
+        "cc_eal": "EAL4+",
+        "driven_by": [
+          "THR-PATH-12275483-002",
+          "THR-PATH-85B033BC-006"
+        ]
+      },
+      "AS-5": {
+        "attacker_class": "Moderate",
+        "required_resistance": "Resistant to Moderate attackers",
+        "jil_attack_potential": "High",
+        "assurance_component": "AVA_VAN.4",
+        "sesip_level": "SESIP 4",
+        "cc_eal": "EAL4+",
+        "driven_by": [
+          "THR-PATH-44CBC376-003"
+        ]
+      },
+      "AS-7": {
+        "attacker_class": "Moderate",
+        "required_resistance": "Resistant to Moderate attackers",
+        "jil_attack_potential": "High",
+        "assurance_component": "AVA_VAN.4",
+        "sesip_level": "SESIP 4",
+        "cc_eal": "EAL4+",
+        "driven_by": [
+          "THR-PATH-15B8D8DC-004"
+        ]
+      },
+      "AS-8": {
+        "attacker_class": "Moderate",
+        "required_resistance": "Resistant to Moderate attackers",
+        "jil_attack_potential": "High",
+        "assurance_component": "AVA_VAN.4",
+        "sesip_level": "SESIP 4",
+        "cc_eal": "EAL4+",
+        "driven_by": [
+          "THR-PATH-6B4A95AA-002"
+        ]
+      },
+      "AS-9": {
+        "attacker_class": "Moderate",
+        "required_resistance": "Resistant to Moderate attackers",
+        "jil_attack_potential": "High",
+        "assurance_component": "AVA_VAN.4",
+        "sesip_level": "SESIP 4",
+        "cc_eal": "EAL4+",
+        "driven_by": [
+          "THR-PATH-DFF775A6-003"
+        ]
+      }
+    },
+    "product": {
+      "attacker_class": "Moderate",
+      "required_resistance": "Resistant to Moderate attackers",
+      "jil_attack_potential": "High",
+      "assurance_component": "AVA_VAN.4",
+      "sesip_level": "SESIP 4",
+      "cc_eal": "EAL4+",
+      "driven_by": [
+        "THR-PATH-12275483-002",
+        "THR-PATH-15B8D8DC-004",
+        "THR-PATH-44CBC376-003",
+        "THR-PATH-4E8E0157-006",
+        "THR-PATH-6B4A95AA-002",
+        "THR-PATH-6D641645-005",
+        "THR-PATH-85B033BC-006",
+        "THR-PATH-90B22B67-001",
+        "THR-PATH-A2DAF21A-002",
+        "THR-PATH-CB0693CF-005",
+        "THR-PATH-DFF775A6-003"
+      ]
+    }
+  },
+  "attack_chains": [],
+  "versions": {
+    "state_version": 15,
+    "ratings_versions": [
+      "v1"
+    ],
+    "rules_versions": [
+      "v2"
+    ],
+    "kb_snapshot_versions": [
+      "kb-2300-31033c66edc7"
+    ]
+  }
+}

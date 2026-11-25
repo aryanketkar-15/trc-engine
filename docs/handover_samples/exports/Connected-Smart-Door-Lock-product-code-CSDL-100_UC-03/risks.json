@@ -1,0 +1,57 @@
+{
+  "session_id": "d4a7338c-9312-4031-a928-de0bf8c9885f",
+  "project_id": "Connected-Smart-Door-Lock-product-code-CSDL-100",
+  "usecase_id": "UC-03",
+  "_source": "Team 2 (TRC engine)",
+  "threat_version": 2,
+  "risks": [
+    {
+      "threat_id": "T1",
+      "impact": {
+        "safety": "Major",
+        "financial": null,
+        "operational": "Severe",
+        "privacy": null
+      },
+      "overall_impact": "Severe",
+      "attack_feasibility": "Low",
+      "risk_level": "Medium",
+      "treatment": "Reduce",
+      "treatment_source": "Decided by Aryan: Add a control that removes the attack path.",
+      "risk_id": "RISK-THR-PATH-A2DAF21A-002",
+      "computed_risk_level": "Medium",
+      "adjusted": false,
+      "adjustment_reason": null,
+      "residual_risk": "Low",
+      "rank_in_asset": 1,
+      "justification": "Impact: Safety Major, Operational Severe. Overall impact is Severe (highest axis: Operational). Attack feasibility is Low: elapsed_time 3_months (10), expertise multiple_experts (8), knowledge sensitive (7), window difficult (10), equipment bespoke (7) add up to 42 points. Risk matrix: Severe impact with Low feasibility gives Medium risk. AI suggestion: LLM suggestion: Tampering with secure storage on the device allows an attacker to access and modify the stored device keys, which could be used to impersonate the lock or forge commands, impacting operational security and safety.",
+      "feasibility_points": 42,
+      "ratings_version": "v1",
+      "approved_by": "Aryan"
+    },
+    {
+      "threat_id": "T2",
+      "impact": {
+        "safety": null,
+        "financial": null,
+        "operational": "Major",
+        "privacy": "Major"
+      },
+      "overall_impact": "Major",
+      "attack_feasibility": "Medium",
+      "risk_level": "High",
+      "treatment": "Reduce",
+      "treatment_source": "Decided by Aryan: Add a control that removes the attack path.",
+      "risk_id": "RISK-THR-PATH-4E8E0157-006",
+      "computed_risk_level": "High",
+      "adjusted": false,
+      "adjustment_reason": null,
+      "residual_risk": "Medium",
+      "rank_in_asset": 1,
+      "justification": "Impact: Operational Major, Privacy Major. Overall impact is Major (highest axis: Operational, Privacy). Attack feasibility is Medium: elapsed_time 1_month (4), expertise proficient (3), knowledge sensitive (7), window moderate (4), equipment standard (0) add up to 18 points. Risk matrix: Major impact with Medium feasibility gives High risk. AI suggestion: LLM suggestion: An attacker can read sensitive information from the update record, leading to a major operational impact and major privacy breach.",
+      "feasibility_points": 18,
+      "ratings_version": "v1",
+      "approved_by": "Aryan"
+    }
+  ]
+}

@@ -1,0 +1,109 @@
+{
+  "session_id": "d4a7338c-9312-4031-a928-de0bf8c9885f",
+  "project_id": "Connected-Smart-Door-Lock-product-code-CSDL-100",
+  "usecase_id": "UC-02",
+  "_source": "Team 2 (TRC engine)",
+  "asset_version": 1,
+  "threats": [
+    {
+      "id": "T1",
+      "scenario": "altering the e-key with its permissions and validity",
+      "asset_ids": [
+        "AS-3"
+      ],
+      "stride": [
+        "T"
+      ],
+      "attack_vector": "untrusted user-controlled SQL primary key in the database flow",
+      "references": [
+        {
+          "source": "CWE",
+          "reference_id": "CWE-566"
+        }
+      ],
+      "team2_tid": "THR-PATH-12275483-002",
+      "confidence": 0.7365328889051942,
+      "validation_status": "passed",
+      "applicability_reason": "The e-key database is accessed by the cloud, which uses user-controlled SQL primary keys, making it vulnerable to tampering attacks.",
+      "citation": "CWE-566: Authorization Bypass Through User-Controlled SQL Primary Key",
+      "kb_snapshot_version": "kb-2300-31033c66edc7",
+      "approved_by": "local:aryan (unverified)",
+      "approved_at": "2026-11-21T17:10:13.485950+00:00"
+    },
+    {
+      "id": "T2",
+      "scenario": "Impersonation of the guest data in the HTTPS flow",
+      "asset_ids": [
+        "AS-5"
+      ],
+      "stride": [
+        "S"
+      ],
+      "attack_vector": "HTTPS interface",
+      "references": [
+        {
+          "source": "CAPEC",
+          "reference_id": "CAPEC-389"
+        }
+      ],
+      "team2_tid": "THR-PATH-44CBC376-003",
+      "confidence": 0.7298810631036758,
+      "validation_status": "passed",
+      "applicability_reason": "The attack targets the guest data sent over HTTPS from the mobile app to the cloud, which is a critical aspect of the asset's functionality.",
+      "citation": "CAPEC-389: Content Spoofing Via Application API Manipulation",
+      "kb_snapshot_version": "kb-2300-31033c66edc7",
+      "approved_by": "local:aryan (unverified)",
+      "approved_at": "2026-11-21T17:10:13.485950+00:00"
+    },
+    {
+      "id": "T3",
+      "scenario": "modification of database access control",
+      "asset_ids": [
+        "AS-7"
+      ],
+      "stride": [
+        "T"
+      ],
+      "attack_vector": "permissions",
+      "references": [
+        {
+          "source": "CWE",
+          "reference_id": "CWE-566"
+        }
+      ],
+      "team2_tid": "THR-PATH-15B8D8DC-004",
+      "confidence": 0.7288700342178345,
+      "validation_status": "passed",
+      "applicability_reason": "The asset contains database access control errors due to user-controlled SQL primary key, which can be altered to grant unauthorized access.",
+      "citation": "CWE-566: Authorization Bypass Through User-Controlled SQL Primary Key",
+      "kb_snapshot_version": "kb-2300-31033c66edc7",
+      "approved_by": "local:aryan (unverified)",
+      "approved_at": "2026-11-21T17:10:13.485950+00:00"
+    },
+    {
+      "id": "T4",
+      "scenario": "forged validity window impersonation",
+      "asset_ids": [
+        "AS-2"
+      ],
+      "stride": [
+        "S"
+      ],
+      "attack_vector": "validity window",
+      "references": [
+        {
+          "source": "CAPEC",
+          "reference_id": "CAPEC-389"
+        }
+      ],
+      "team2_tid": "THR-PATH-6D641645-005",
+      "confidence": 0.7253141715935371,
+      "validation_status": "passed",
+      "applicability_reason": "The attacker manipulates the validity window, which is a data flow from the mobile app to the cloud, to issue a longer window.",
+      "citation": "CAPEC-389: Content Spoofing Via Application API Manipulation",
+      "kb_snapshot_version": "kb-2300-31033c66edc7",
+      "approved_by": "local:aryan (unverified)",
+      "approved_at": "2026-11-21T17:10:13.485950+00:00"
+    }
+  ]
+}

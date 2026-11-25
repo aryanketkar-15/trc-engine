@@ -1,0 +1,5 @@
+asset_id,rank,tid,stride,attack,kb_reference,overall_impact,attack_feasibility,risk,risk_adjusted,treatment,rationale,residual_risk,needs_requirement,attacker_class,jil_attack_potential,assurance_component,sesip_level,cc_eal,approved_by
+AS-2,1,THR-PATH-6D641645-005,Spoofing,forged validity window impersonation,CAPEC-389,Major,Medium,High,False,Reduce,Add a control that removes the attack path.,Medium,True,Moderate,High,AVA_VAN.4,SESIP 4,EAL4+,Aryan
+AS-3,1,THR-PATH-12275483-002,Tampering,altering the e-key with its permissions and validity,CWE-566,Major,Low,Medium,False,Reduce,Add a control that removes the attack path.,Low,True,Moderate,High,AVA_VAN.4,SESIP 4,EAL4+,Aryan
+AS-5,1,THR-PATH-44CBC376-003,Spoofing,Impersonation of the guest data in the HTTPS flow,CAPEC-389,Major,Medium,High,False,Reduce,Add a control that removes the attack path.,Medium,True,Moderate,High,AVA_VAN.4,SESIP 4,EAL4+,Aryan
+AS-7,1,THR-PATH-15B8D8DC-004,Tampering,modification of database access control,CWE-566,Major,Low,Medium,False,Reduce,Add a control that removes the attack path.,Low,True,Moderate,High,AVA_VAN.4,SESIP 4,EAL4+,Aryan
