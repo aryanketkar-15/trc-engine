@@ -147,6 +147,39 @@ class TestProtectionTargets:
         assert out["per_asset"]["AS-2"]["cc_eal"] == "EAL2+"
         assert out["product"]["sesip_level"] == "SESIP 4"
 
+    def test_same_asset_id_in_two_use_cases_is_not_merged(self, rules: Rules) -> None:
+        a = cengine.propose(_risk("THR-A", "AS-1"), rules).model_copy(
+            update={"use_case_id": "UC-01"}
+        )
+        b = cengine.propose(_risk("THR-B", "AS-1", ImpactLevel.SEVERE), rules).model_copy(
+            update={"use_case_id": "UC-02"}
+        )
+        out = cengine.protection_targets([a, b], rules)
+        assert sorted(out["per_asset"]) == ["UC-01/AS-1", "UC-02/AS-1"]
+        assert out["per_asset"]["UC-01/AS-1"]["driven_by"] == ["THR-A"]
+        assert out["per_asset"]["UC-02/AS-1"]["driven_by"] == ["THR-B"]
+        assert out["product"]["driven_by"] == ["THR-B"]
+
+    def test_one_use_case_keeps_the_plain_asset_id(self, rules: Rules) -> None:
+        a = cengine.propose(_risk("THR-A", "AS-1"), rules).model_copy(
+            update={"use_case_id": "UC-01"}
+        )
+        assert list(cengine.protection_targets([a], rules)["per_asset"]) == ["AS-1"]
+
+    def test_report_of_one_use_case_shows_only_its_own_assets(
+        self, tmp_path: Path, rules: Rules
+    ) -> None:
+        sm = StateManager(tmp_path / "s.json")
+        for uc, asset, tid in (("UC-01", "AS-1", "THR-1"), ("UC-02", "AS-4", "THR-2")):
+            risk = _risk(tid, asset, ImpactLevel.SEVERE).model_copy(update={"use_case_id": uc})
+            threat = _threat(asset, tid).model_copy(update={"use_case_id": uc})
+            sm.commit_approved_run(threat.run_id, [threat])
+            sm.commit_risk_assessments([risk.model_dump(mode="json")])
+            rec = cengine.confirm(risk, rules, ComplianceDecision(approver="Dr. A"))
+            sm.commit_compliance_records([rec.model_dump(mode="json")])
+        data = report.build_report(sm, use_case_id="UC-01")
+        assert list(data["protection_targets"]["per_asset"]) == ["AS-1"]
+
     def test_no_records_means_no_product_target(self, rules: Rules) -> None:
         assert cengine.protection_targets([], rules) == {"per_asset": {}, "product": None}
 

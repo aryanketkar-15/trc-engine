@@ -306,9 +306,13 @@ def protection_targets(records: list[ComplianceRecord], rules: Rules) -> dict[st
             "driven_by": sorted(r.tid for r in items if r.attacker_class == top.attacker_class),
         }
 
+    # Asset ids such as AS-1 repeat in every use case. When the records span several use cases, key
+    # each asset by "UC-01/AS-1" so that different assets are not merged into one row.
+    several = len({r.use_case_id for r in records if r.use_case_id}) > 1
     grouped: dict[str, list[ComplianceRecord]] = {}
     for rec in records:
-        grouped.setdefault(rec.asset_id, []).append(rec)
+        scope = f"{rec.use_case_id}/{rec.asset_id}" if several and rec.use_case_id else rec.asset_id
+        grouped.setdefault(scope, []).append(rec)
     return {
         "per_asset": {asset: strongest(items) for asset, items in sorted(grouped.items())},
         "product": strongest(records) if records else None,
