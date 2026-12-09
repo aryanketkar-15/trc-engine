@@ -124,7 +124,9 @@ def build_report(
         if isinstance(v, dict) and _match(v, project_id, use_case_id)
     ]
     resistance = {
-        str(t): v for t, v in state.get_compliance_records().items() if isinstance(v, dict)
+        str(t): v
+        for t, v in state.get_compliance_records().items()
+        if isinstance(v, dict) and _match(v, project_id, use_case_id)
     }
 
     rows: list[dict[str, Any]] = []
