@@ -29,6 +29,7 @@ cases. They have **not** been reviewed by a security expert, and some quality li
 | Running or operating it (users, roles, audit, recovery) | [docs/Operations_Guide.md](docs/Operations_Guide.md) |
 | Looking for what was asked and what is done | [docs/Company_Requirements_Matrix.md](docs/Company_Requirements_Matrix.md) |
 | Running a demo | [docs/Phase2_Demo_Runbook.md](docs/Phase2_Demo_Runbook.md) |
+| Running the whole chain with one command | [docs/Pipeline_Run.md](docs/Pipeline_Run.md) |
 
 ## How it fits together
 
