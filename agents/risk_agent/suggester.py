@@ -97,6 +97,7 @@ def deterministic_suggestion(scenario: ThreatScenario, asset: AssetModel | None)
         impact=impact,
         feasibility_factors=factors,
         ai_suggested=True,
+        suggestion_source="rule",
         suggestion_basis=basis,
     )
 
@@ -287,6 +288,7 @@ def _parse(raw: str, valid: dict[str, list[str]], tid: str) -> RiskInput:
         impact=impact,
         feasibility_factors=FeasibilityFactors.model_validate(feas),
         ai_suggested=True,
+        suggestion_source="llm",
         suggestion_basis=f"LLM suggestion: {str(data.get('reason', '')).strip()[:400]}",
     )
 

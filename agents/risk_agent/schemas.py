@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field, model_validator
 
@@ -85,6 +85,11 @@ class RiskInput(BaseModel):
         description="Direct expert rating; used when the five factors are not given.",
     )
     ai_suggested: bool = False
+    suggestion_source: Literal["llm", "rule", "expert"] | None = Field(
+        default=None,
+        description="Where the ratings came from: the model, the rule default or the expert. "
+        "ai_suggested stays True for both the model and the rule default.",
+    )
     suggestion_basis: str | None = None
 
     @model_validator(mode="after")
@@ -119,6 +124,11 @@ class RiskAssessment(BaseModel):
     residual_risk: RiskLevel | None = None
     residual_basis: str | None = None
     ai_suggested: bool = False
+    suggestion_source: Literal["llm", "rule", "expert"] | None = Field(
+        default=None,
+        description="Where the ratings came from: the model, the rule default or the expert. "
+        "ai_suggested stays True for both the model and the rule default.",
+    )
     suggestion_basis: str | None = None
     evidence_confidence: float | None = Field(
         default=None, description="Evidence-match strength of the threat this risk rests on."

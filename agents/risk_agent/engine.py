@@ -146,6 +146,7 @@ def score(
         risk=level,
         justification=build_justification(risk_input, overall, points, feasibility, level, ratings),
         ai_suggested=risk_input.ai_suggested,
+        suggestion_source=risk_input.suggestion_source,
         evidence_confidence=scenario.confidence_score,
         suggestion_basis=risk_input.suggestion_basis,
         threat_fingerprint=threat_fingerprint
@@ -188,7 +189,10 @@ def build_justification(
         f"{risk.value} risk."
     )
     if risk_input.suggestion_basis:
-        origin = "AI suggestion" if risk_input.ai_suggested else "Starting point"
+        origin = {"llm": "AI suggestion", "rule": "Rule default"}.get(
+            risk_input.suggestion_source or "",
+            "AI suggestion" if risk_input.ai_suggested else "Starting point",
+        )
         parts.append(f"{origin}: {risk_input.suggestion_basis}")
     return " ".join(parts)
 
