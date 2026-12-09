@@ -167,6 +167,7 @@ def edit_input(tid: str, ratings: Ratings, current: RiskInput) -> RiskInput:
         impact=ImpactRatings(**levels),
         feasibility_factors=FeasibilityFactors(**factors),
         ai_suggested=False,
+        suggestion_source="expert",
         suggestion_basis=f"edited by the expert (started from: {short(current.suggestion_basis or 'none', 80)})",
     )
 

@@ -199,4 +199,9 @@ def test_an_answer_with_no_impact_axis_uses_the_rule_default_and_can_be_scored(f
     assert "rule-based" in (result.suggestion_basis or "")
     assert "model rated no impact axis" in (result.suggestion_basis or "")
     # the suggestion can be scored, so nothing has to be typed in
-    engine.score(threat, result, Ratings.load())
+    scored = engine.score(threat, result, Ratings.load())
+    # it is labelled as the rule default, not as the model's answer
+    assert result.suggestion_source == "rule"
+    assert scored.suggestion_source == "rule"
+    assert scored.ai_suggested is True  # unchanged meaning: suggested, not entered by the expert
+    assert "Rule default:" in scored.justification

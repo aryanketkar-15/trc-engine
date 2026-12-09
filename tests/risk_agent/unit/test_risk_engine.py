@@ -15,6 +15,7 @@ from agents.risk_agent.schemas import (
     FeasibilityFactors,
     ImpactLevel,
     ImpactRatings,
+    RiskAssessment,
     RiskInput,
     RiskLevel,
     Treatment,
@@ -253,6 +254,30 @@ class TestSuggester:
         )
         assert s.ai_suggested and s.impact.privacy is not None
         assert "rule-based" in (s.suggestion_basis or "")
+        assert s.suggestion_source == "rule"
+
+    def test_source_is_carried_to_the_assessment_and_named_in_the_justification(
+        self, ratings: Ratings
+    ) -> None:
+        asset = next(a for a in _inp().assets if a.asset_id == "AS-3")
+        rule = suggester.deterministic_suggestion(_threat("AS-3", "THR-9"), asset)
+        llm = rule.model_copy(update={"suggestion_source": "llm"})
+        expert = rule.model_copy(update={"ai_suggested": False, "suggestion_source": "expert"})
+        for ri, label in ((rule, "Rule default:"), (llm, "AI suggestion:")):
+            out = engine.score(_threat("AS-3", "THR-9"), ri, ratings)
+            assert out.suggestion_source == ri.suggestion_source
+            assert out.ai_suggested is True and label in out.justification
+        out = engine.score(_threat("AS-3", "THR-9"), expert, ratings)
+        assert out.suggestion_source == "expert" and out.ai_suggested is False
+        assert "Starting point:" in out.justification
+
+    def test_a_record_saved_before_the_field_existed_still_loads(self) -> None:
+        old = engine.score(
+            _threat(), suggester.deterministic_suggestion(_threat(), None), Ratings.load()
+        )
+        data = old.model_dump(mode="json")
+        del data["suggestion_source"]
+        assert RiskAssessment.model_validate(data).suggestion_source is None
 
     def test_live_llm_off_uses_the_rules(
         self, monkeypatch: pytest.MonkeyPatch, ratings: Ratings
