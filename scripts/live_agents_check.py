@@ -33,7 +33,7 @@ from agents.compliance_agent import explainer
 from agents.risk_agent import engine as rengine
 from agents.risk_agent import suggester
 from agents.risk_agent.engine import Ratings
-from agents.risk_agent.schemas import RiskLevel, Treatment, TreatmentDecision
+from agents.risk_agent.schemas import ControlEffect, Treatment, TreatmentDecision
 from agents.threat_agent import generator
 from agents.threat_agent.attack_chain import build_paths
 from agents.threat_agent.orchestrator import generate_and_validate_with_retry
@@ -179,7 +179,7 @@ def run_check(
     from_model = 0
     for scenario in scenarios[:risks]:
         suggestion = suggester.suggest(scenario, by_asset.get(scenario.asset_id), valid)
-        if (suggestion.suggestion_basis or "").startswith("LLM suggestion"):
+        if suggestion.rating_settings is not None:  # the model answered and its reply was read
             from_model += 1
         scored = rengine.score(scenario, suggestion, ratings)
         assessments.append(
@@ -190,8 +190,13 @@ def run_check(
                     TreatmentDecision(
                         treatment=Treatment.REDUCE,
                         rationale="check run",
-                        residual_risk=RiskLevel.LOW,
                         residual_reason="check run",
+                        control_effect=ControlEffect(
+                            description="check run: assumed to make the attack harder",
+                            assumed_levels_harder=1,
+                            assumption_id="LIVE-CHECK",
+                            scripted=True,
+                        ),
                         approver="live check",
                     ),
                 ),
