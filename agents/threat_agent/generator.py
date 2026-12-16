@@ -88,6 +88,9 @@ LLM_MODEL: str = os.environ.get("TRC_LLM_MODEL", "gpt-4o-mini")
 #: Fixed low temperature for reproducibility (Section 2.7).
 LLM_TEMPERATURE: float = float(os.environ.get("TRC_LLM_TEMPERATURE", "0.1"))
 
+#: Fixed sampling seed, sent with every call and stored in the LLM audit log with the temperature.
+LLM_SEED: int = int(os.environ.get("TRC_LLM_SEED", "20260101"))
+
 #: Prompt template version — logged with every LLM call for audit.
 PROMPT_TEMPLATE_VERSION: str = "v1.0.0"
 
@@ -454,6 +457,8 @@ def _call_llm(system_prompt: str, user_prompt: str, run_id: str) -> str:
         model=model,
         prompt_version=PROMPT_TEMPLATE_VERSION,
         run_id=run_id,
+        temperature=LLM_TEMPERATURE,
+        seed=LLM_SEED,
     )
 
 
@@ -679,6 +684,7 @@ def generate_scenarios(
             "prompt_template_version": PROMPT_TEMPLATE_VERSION,
             "model": LLM_MODEL,
             "temperature": LLM_TEMPERATURE,
+            "seed": LLM_SEED,
             "retry": validation_failure_context is not None,
             "status": "started",
         },

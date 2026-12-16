@@ -43,7 +43,7 @@ if sys.platform == "win32":
         pass
 
 SCRIPTS = _ROOT / "scripts"
-STATE_FILE = _ROOT / "demo_output" / "SCRS_demo.json"
+STATE_FILE = Path(os.environ.get("TRC_DEMO_OUTPUT_DIR") or _ROOT / "demo_output") / "SCRS_demo.json"
 TAIL_LINES = 25
 
 
@@ -98,13 +98,22 @@ def choose_use_cases(wanted: str, available: Sequence[str | None]) -> list[str |
     raise ValueError(f"use case '{wanted}' is not in the project file (found: {known})")
 
 
+def session_db_enabled() -> bool:
+    """True only when the environment names a session database and a session."""
+    return bool(os.environ.get("SESSION_DATABASE_URL") and os.environ.get("SESSION_ID"))
+
+
+def total_stages(args: argparse.Namespace) -> int:
+    return (4 if args.no_export else 5) + (1 if session_db_enabled() else 0)
+
+
 def build_plan(
     args: argparse.Namespace, use_cases: Sequence[str | None], python: str = sys.executable
 ) -> tuple[list[Stage], list[str]]:
     """The ordered stages, and notes about input files that were not found."""
     project = Path(args.input)
     notes: list[str] = []
-    total = 4 if args.no_export else 5
+    total = total_stages(args)
 
     def script(name: str) -> str:
         return str(SCRIPTS / name)
@@ -115,6 +124,10 @@ def build_plan(
         threat.append("--auto")
     if args.fresh:
         threat.append("--fresh")
+    if args.coverage:
+        threat.append("--coverage")
+    if args.approver:
+        threat += ["--approver", args.approver]
     if args.quiet_agents:
         threat.append("--quiet")
     stages = [Stage(1, "Threat Agent", None, tuple(threat))]
@@ -162,6 +175,13 @@ def build_plan(
             if report:
                 cmd += ["--import-report", report]
             stages.append(Stage(5, "Export for Team 1 / Team 3", uc, tuple(cmd)))
+    if session_db_enabled():
+        save = [python, script("save_to_session_db.py"), "--state", str(STATE_FILE)]
+        if args.approver:
+            save += ["--sign-off-by", args.approver, "--run-by", args.approver]
+        if args.auto:
+            save.append("--scripted")
+        stages.append(Stage(total, "Session database", None, tuple(save)))
     assert stages[-1].number <= total
     return stages, notes
 
@@ -320,6 +340,12 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         "--fresh", action="store_true", help="stage 1 starts a clean state (--auto does this too)"
     )
     p.add_argument(
+        "--coverage",
+        action="store_true",
+        help="stage 1: one threat per required (asset, property) pair with a matching candidate, "
+        "no cap; pairs without a candidate are saved as coverage gaps",
+    )
+    p.add_argument(
         "--max-paths", type=int, default=12, help="scenarios per use case in stage 1 (default 12)"
     )
     p.add_argument("--no-export", action="store_true", help="skip stage 5")
@@ -358,15 +384,21 @@ def main(argv: Sequence[str] | None = None, runner: Runner = run_stage) -> int:
         return 2
     args.use_case = "all" if args.use_case.lower() == "all" else use_cases[0] or "all"
     stages, notes = build_plan(args, use_cases)
-    total = 4 if args.no_export else 5
+    total = total_stages(args)
 
     print(
         "TRC pipeline: Threat -> Risk -> Compliance -> TARA report"
         + ("" if args.no_export else " -> export")
+        + (" -> session database" if session_db_enabled() else "")
     )
     print(f"  input     : {project}")
     print(f"  use cases : {', '.join(str(u) for u in use_cases)}")
-    print(f"  mode      : {args.mode}, up to {args.max_paths} scenarios per use case")
+    size = (
+        "one scenario per required (asset, property) pair with a matching candidate, no cap"
+        if args.coverage
+        else f"up to {args.max_paths} scenarios per use case"
+    )
+    print(f"  mode      : {args.mode}, {size}")
     if args.auto:
         print(
             "  approvals : SCRIPTED (--auto), signed '"

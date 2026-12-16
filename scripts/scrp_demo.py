@@ -51,7 +51,7 @@ FIXTURE_DIR = _ROOT / "tests" / "threat_agent" / "e2e" / "fixtures"
 PROJECT_DIR = _ROOT / "projects"
 REPLAY_FILE = _ROOT / "docs" / "research" / "final_fullkb_scenarios_raw_live.json"
 REPLAY_PROJECTS = {"smart_door_lock"}
-OUT_DIR = _ROOT / "demo_output"
+OUT_DIR = Path(os.environ.get("TRC_DEMO_OUTPUT_DIR") or _ROOT / "demo_output")
 MAX_REJECTIONS = 3
 STRIDE_SHORT = {
     "Spoofing": "S",
@@ -218,13 +218,22 @@ class Replay:
 
 class Session:
     def __init__(
-        self, agent_input: Any, mode: str, scrs_path: Path, max_paths: int, explain: bool = True
+        self,
+        agent_input: Any,
+        mode: str,
+        scrs_path: Path,
+        max_paths: int,
+        explain: bool = True,
+        coverage: bool = False,
     ) -> None:
         from scrp.state_manager import StateManager
 
         self.agent_input = agent_input
         self.mode = mode
         self.max_paths = max_paths
+        self.coverage = coverage
+        self.coverage_gaps: list[dict[str, str]] = []
+        self.scrs_path = scrs_path
         self.explain = explain
         self.replay = Replay() if mode == "replay" else None
         self.sm = StateManager(scrs_path)
@@ -416,7 +425,12 @@ class Session:
         for p in sorted(paths, key=lambda x: -x.chain_confidence):
             per_asset.setdefault(p.target_asset_ids[0] if p.target_asset_ids else "?", []).append(p)
         chosen: list[Any] = []
-        while len(chosen) < self.max_paths and any(per_asset.values()):
+        if self.coverage:
+            chosen, self.coverage_gaps = coverage_paths(
+                ai, self.candidates, per_asset, self.skip
+            )
+            save_coverage_gaps(self.scrs_path, ai, self.coverage_gaps)
+        while not self.coverage and len(chosen) < self.max_paths and any(per_asset.values()):
             for lst in per_asset.values():
                 if lst and len(chosen) < self.max_paths:
                     chosen.append(lst.pop(0))
@@ -524,6 +538,59 @@ class Session:
 
 
 # --------------------------------------------------------------------- display
+
+
+PROPERTY_STRIDE = {
+    "confidentiality": "InformationDisclosure",
+    "integrity": "Tampering",
+    "availability": "DenialOfService",
+    "authenticity": "Spoofing",
+}
+
+
+def coverage_paths(
+    agent_input: Any,
+    candidates: list[Any],
+    per_asset: dict[str, list[Any]],
+    skip: set[tuple[str, str]],
+) -> tuple[list[Any], list[dict[str, str]]]:
+    """One path per required (asset, property) pair that has a retrieved candidate whose STRIDE
+    hint matches the property; the pairs without such a candidate are returned as gaps."""
+    hint_of = {(c.asset_id, c.pattern_id): stride_name(c.stride_hint) for c in candidates}
+    chosen: list[Any] = []
+    gaps: list[dict[str, str]] = []
+    for asset in agent_input.assets:
+        for prop, stride in PROPERTY_STRIDE.items():
+            if not getattr(asset.security_attributes, prop):
+                continue
+            options = [
+                p
+                for p in per_asset.get(asset.asset_id, [])
+                if hint_of.get((asset.asset_id, p.steps[0].pattern_id)) == stride
+                and p.path_id not in {c.path_id for c in chosen}
+            ]
+            if options:
+                chosen.append(options[0])
+            elif not any(
+                a == asset.asset_id and hint_of.get((a, pid)) == stride for (a, pid) in skip
+            ):
+                gaps.append({"asset_id": asset.asset_id, "property": prop, "wanted_stride": stride})
+    return chosen, gaps
+
+
+def save_coverage_gaps(scrs_path: Path, agent_input: Any, gaps: list[dict[str, str]]) -> None:
+    """Keep the required (asset, property) pairs with no supported candidate next to the state."""
+    target = Path(scrs_path).with_name("coverage_gaps.json")
+    data: dict[str, Any] = {}
+    if target.exists():
+        data = json.loads(target.read_text(encoding="utf-8"))
+    use_case = str(getattr(agent_input, "use_case_id", None) or "")
+    data[use_case] = {
+        "note": "Required (asset, property) pairs for which no retrieved candidate has a "
+        "matching STRIDE hint. The threats for them are not generated: a coverage gap.",
+        "gaps": gaps,
+    }
+    target.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
 
 def show_card(
@@ -968,7 +1035,11 @@ def run_use_case(
     )
 
     agent_input = handle_staleness(agent_input, scrs_path, args)
-    session = Session(agent_input, mode, scrs_path, args.max_paths, not args.quiet)
+    session = Session(
+        agent_input, mode, scrs_path, args.max_paths, not args.quiet, args.coverage
+    )
+    if args.approver:
+        session.sm.set_actor(f"{args.approver} (command line, unverified)")
     show_previous(session)
     session.run_pipeline()
     if not session.scenarios and not session.previous:
@@ -1040,6 +1111,16 @@ def main() -> None:
     parser.add_argument("--auto", action="store_true", help="scripted answers for rehearsal")
     parser.add_argument(
         "--max-paths", type=int, default=6, help="scenarios to generate (default 6)"
+    )
+    parser.add_argument(
+        "--coverage",
+        action="store_true",
+        help="one threat per required (asset, property) pair that has a matching candidate; "
+        "no cap on the number; the pairs without a candidate are listed as gaps",
+    )
+    parser.add_argument(
+        "--approver",
+        help="name recorded on the audit entries of this run (a signature, not a login)",
     )
     parser.add_argument(
         "--fresh",

@@ -9,11 +9,15 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any
 
 _ROOT = Path(__file__).resolve().parent.parent
+_DEFAULT_SCRS = (
+    Path(os.environ.get("TRC_DEMO_OUTPUT_DIR") or _ROOT / "demo_output") / "SCRS_demo.json"
+)
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
@@ -24,7 +28,7 @@ from scrp.state_manager import StateManager
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--scrs", default=str(_ROOT / "demo_output" / "SCRS_demo.json"))
+    parser.add_argument("--scrs", default=str(_DEFAULT_SCRS))
     parser.add_argument("--project-id")
     parser.add_argument("--use-case")
     parser.add_argument("--input", help="project JSON, so attack chains can link across assets")

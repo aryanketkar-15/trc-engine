@@ -258,3 +258,37 @@ def test_a_failure_in_the_default_quiet_mode_still_shows_the_last_lines(
     )
     out = capsys.readouterr().out
     assert code == 1 and "Last lines of that stage" in out and "boom: something went wrong" in out
+
+
+def test_without_a_session_database_the_plan_is_exactly_as_before(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("SESSION_DATABASE_URL", raising=False)
+    monkeypatch.delenv("SESSION_ID", raising=False)
+    stages, _ = rp.build_plan(_args(_project(tmp_path)), ["UC-01", "UC-02"])
+    assert rp.total_stages(_args(_project(tmp_path))) == 5
+    assert all("save_to_session_db" not in " ".join(st.cmd) for st in stages)
+    assert max(st.number for st in stages) == 5
+
+
+def test_with_a_session_database_one_last_stage_saves_the_results(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SESSION_DATABASE_URL", "postgresql://u:p@localhost/x")
+    monkeypatch.setenv("SESSION_ID", "S-1")
+    args = _args(_project(tmp_path), "--auto", "--approver", "Chetan")
+    stages, _ = rp.build_plan(args, ["UC-01"])
+    last = stages[-1]
+    assert rp.total_stages(args) == 6 and last.number == 6 and last.name == "Session database"
+    assert "save_to_session_db.py" in " ".join(last.cmd)
+    assert "--scripted" in last.cmd and last.cmd[last.cmd.index("--sign-off-by") + 1] == "Chetan"
+    assert "postgresql" not in " ".join(last.cmd)  # the address never appears on a command line
+
+
+def test_a_human_run_does_not_mark_the_save_as_scripted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SESSION_DATABASE_URL", "postgresql://u:p@localhost/x")
+    monkeypatch.setenv("SESSION_ID", "S-1")
+    stages, _ = rp.build_plan(_args(_project(tmp_path), "--approver", "Chetan"), ["UC-01"])
+    assert "--scripted" not in stages[-1].cmd
