@@ -229,7 +229,7 @@ class TestComplianceMapping:
             "EAL4+",
         )
         assert rec.status.value == "pending_human" and rec.assurance_component == "AVA_VAN.4"
-        assert "rule CR-1" in rec.justification
+        assert "Rule CR-1" in rec.justification
 
     def test_expert_can_override_the_suggested_class(self, ratings: Ratings, rules: Rules) -> None:
         """A High-risk threat reachable only from Bluetooth range: the expert lowers the class."""

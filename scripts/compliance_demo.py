@@ -10,7 +10,7 @@ change it (with a reason) or reject it. Only confirmed records are stored.
     python scripts/compliance_demo.py --auto --approver "Dr. Gaikwad"     # scripted rehearsal
     python scripts/compliance_demo.py --all       # also map risks that are not "Reduce"
 
-The rule base is in agents/compliance_agent/rules.json and can be changed without touching code.
+The rule base is in agents/compliance_agent/rules_v3.json and can be changed without touching code.
 """
 
 from __future__ import annotations
@@ -46,7 +46,9 @@ from agents.threat_agent.schemas import AssetModel
 from scrp.state_manager import StateManager
 
 console = Console(highlight=False)
-DEFAULT_SCRS = _ROOT / "demo_output" / "SCRS_demo.json"
+DEFAULT_SCRS = (
+    Path(os.environ.get("TRC_DEMO_OUTPUT_DIR") or _ROOT / "demo_output") / "SCRS_demo.json"
+)
 
 
 def ask(prompt: str, default: str | None = None) -> str:
@@ -62,6 +64,11 @@ def cited(rec: ComplianceRecord) -> str:
 
 
 def ai_block(rec: ComplianceRecord) -> str:
+    if rec.standards_quote:
+        q = rec.standards_quote
+        row = q.get("table_row", "")
+        where = f"{q['doc']} {q['locator']}"
+        return f"\n[cyan]Standard, verbatim ({where}):[/cyan] {row}"
     if not rec.ai_rationale:
         return ""
     sources = ", ".join(f"{e['doc']} {e['locator']}" for e in rec.ai_evidence)
@@ -146,7 +153,7 @@ def main() -> int:
     parser.add_argument("--all", action="store_true", help="also map risks not treated with Reduce")
     parser.add_argument("--auto", action="store_true", help="confirm the proposals (rehearsal)")
     parser.add_argument(
-        "--rules", help="rule base JSON (default: agents/compliance_agent/rules.json)"
+        "--rules", help="rule base JSON (default: agents/compliance_agent/rules_v3.json)"
     )
     parser.add_argument("--input", help="project JSON (its assets set the asset criticality)")
     parser.add_argument("--no-ai", action="store_true", help="skip the LLM written rationale")
@@ -192,19 +199,24 @@ def main() -> int:
     rejected = 0
     for n, risk in enumerate(todo, 1):
         level = engine.asset_criticality(assets.get(risk.asset_id), rules)
-        proposal = engine.propose(risk, rules, criticality=level)
+        auth = engine.authenticity_flag(assets.get(risk.asset_id), rules)
+        proposal = engine.propose(risk, rules, criticality=level, authenticity_required=auth)
         ai = None
         if not args.no_ai:
             threat = threats.get(risk.tid)
             text = str(threat.get("attack_vector", "")) if isinstance(threat, dict) else ""
-            ai = explainer.explain(proposal, text)
+            ai = explainer.explain(proposal, text, rules)
         proposal = explainer.attach(proposal, ai)
         show_proposal(risk, proposal, n, len(todo))
         if args.auto:
             confirmed.append(
                 explainer.attach(
                     engine.confirm(
-                        risk, rules, ComplianceDecision(approver=approver), criticality=level
+                        risk,
+                        rules,
+                        ComplianceDecision(approver=approver),
+                        criticality=level,
+                        authenticity_required=auth,
                     ),
                     ai,
                 )
@@ -216,7 +228,11 @@ def main() -> int:
                 confirmed.append(
                     explainer.attach(
                         engine.confirm(
-                            risk, rules, ComplianceDecision(approver=approver), criticality=level
+                            risk,
+                        rules,
+                        ComplianceDecision(approver=approver),
+                        criticality=level,
+                        authenticity_required=auth,
                         ),
                         ai,
                     )
@@ -237,6 +253,7 @@ def main() -> int:
                                 or None,
                             ),
                             criticality=level,
+                            authenticity_required=auth,
                         )
                     )
                 except (RulesError, ValueError) as exc:

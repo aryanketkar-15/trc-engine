@@ -65,6 +65,11 @@ def _criticality(assets: list[AssetModel], asset_id: str, rules: Rules) -> str:
     return engine.asset_criticality(match, rules)
 
 
+def _authenticity(assets: list[AssetModel], asset_id: str, rules: Rules) -> bool | None:
+    match = next((a for a in assets if a.asset_id == asset_id), None)
+    return engine.authenticity_flag(match, rules)
+
+
 def _threat_text(state: StateManager, tid: str) -> str:
     threat = state.get_threat_scenarios().get(tid)
     return str(threat.get("attack_vector", "")) if isinstance(threat, dict) else ""
@@ -108,10 +113,15 @@ def propose_mappings(
         if tid in have or not engine.applies(risk, include_all=include_all):
             continue
         criticality = _criticality(request.assets, risk.asset_id, rules)
-        record = engine.propose(risk, rules, criticality=criticality)
+        record = engine.propose(
+            risk,
+            rules,
+            criticality=criticality,
+            authenticity_required=_authenticity(request.assets, risk.asset_id, rules),
+        )
         if request.explain:
-            ai = explainer.explain(record, _threat_text(state, tid))
-            record = explainer.attach(record, ai)
+            quote = explainer.explain(record, _threat_text(state, tid), rules)
+            record = explainer.attach(record, quote)
         proposals.append(record.model_dump(mode="json"))
     return {"count": len(proposals), "proposals": proposals}
 
@@ -138,13 +148,16 @@ def confirm_mappings(
             decision = item.decision.model_copy(
                 update={"approver": decided_by(principal, item.decision.approver)}
             )
-            record = engine.confirm(risk, rules, decision, criticality=criticality)
+            record = engine.confirm(
+                risk,
+                rules,
+                decision,
+                criticality=criticality,
+                authenticity_required=_authenticity(body.assets, risk.asset_id, rules),
+            )
         except RulesError as exc:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
-        final = explainer.attach(record, item.ai)
-        if item.ai is not None and final.ai_rationale is None:
-            dropped.append(item.tid)
-        records.append(final)
+        records.append(explainer.attach(record, explainer.explain(record, "", rules)))
     try:
         stored = state.commit_compliance_records(
             [r.model_dump(mode="json") for r in records], supersede_reason=body.supersede_reason

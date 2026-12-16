@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from agents.compliance_agent import claims, explainer
 from agents.compliance_agent import engine as cengine
-from agents.compliance_agent import explainer
 from agents.compliance_agent.engine import ComplianceDecision, Rules
 from agents.risk_agent import engine, report
 from agents.risk_agent.engine import Ratings
@@ -24,7 +23,7 @@ from agents.risk_agent.schemas import (
     TreatmentDecision,
 )
 from agents.threat_agent.schemas import SecurityAttributes
-from common.llm_client import LLMAPIError, chat_completion
+from common.llm_client import chat_completion
 from scrp.state_manager import StateManager
 from tests.risk_agent.unit.test_risk_engine import _inp, _threat
 
@@ -96,7 +95,9 @@ class TestCriticality:
         ("flags", "level"),
         [
             ((True, True, True, True), "High"),
-            ((False, True, True, True), "High"),
+            ((True, True, True, False), "High"),
+            ((False, True, True, True), "Medium"),
+            ((True, True, False, True), "Medium"),
             ((False, True, True, False), "Medium"),
             ((True, False, False, False), "Low"),
             ((False, False, False, False), "Low"),
@@ -203,128 +204,112 @@ class TestProtectionTargets:
         assert "## Required protection level" in md and "| Product | Moderate |" in md
 
 
-class TestRationaleGuards:
-    def _answer(self, rationale: str, cited: list[str] | None = None) -> str:
-        return json.dumps({"rationale": rationale, "cited": cited if cited is not None else ["S1"]})
+TABLE_B3 = (
+    "Vulnerability assessment Page 464 of 471 Table B.3 - Rating of vulnerabilities and TOE "
+    "resistance Values Attack potential required to exploit scenario: Meets assurance "
+    "components: Failure of components: 0-9 Basic - AVA_VAN.1, AVA_VAN.2, AVA_VAN.3, AVA_VAN.4, "
+    "AVA_VAN.5 10-13 Enhanced- Basic AVA_VAN.1, AVA_VAN.2 AVA_VAN.3, AVA_VAN.4, AVA_VAN.5 "
+    "14-19 Moderate AVA_VAN.1, AVA_VAN.2, AVA_VAN.3 AVA_VAN.4, AVA_VAN.5 20-24 High AVA_VAN.1, "
+    "AVA_VAN.2, AVA_VAN.3, AVA_VAN.4 AVA_VAN.5 =>25 Beyond High AVA_VAN.1, AVA_VAN.2, "
+    "AVA_VAN.3, AVA_VAN.4, AVA_VAN.5 - An approach such as this cannot take account of every "
+    "circumstance or factor, but should give a better indication of the level of resistance to "
+    "attack required to achieve the standard ratings."
+)
+
+
+class TestDeterministicRationale:
+    """The rationale holds no model text: the rule's sentence plus the standard's own words."""
 
     @pytest.fixture()
-    def live(self, monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
-        monkeypatch.delenv("USE_LIVE_LLM", raising=False)
+    def chunk(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(
             explainer,
-            "get_settings",
-            lambda: type("S", (), {"USE_LIVE_LLM": True, "OPENAI_MODEL": "test-model"})(),
+            "fetch_chunk",
+            lambda doc, loc: {
+                "standard": "Common Criteria", "doc": doc, "locator": loc, "text": TABLE_B3,
+            },
         )
-        monkeypatch.setattr(explainer, "retrieve_standards", lambda _q: CHUNKS)
-        return monkeypatch
 
     def _record(self, rules: Rules) -> Any:
         return cengine.propose(_risk(impact=ImpactLevel.SEVERE), rules)  # Moderate, EAL4+, SESIP 4
 
-    def test_good_answer_is_kept_with_its_evidence(self, live: Any, rules: Rules) -> None:
-        text = "AVA_VAN.4 at EAL4+ resists Moderate attackers, per the rating table."
-        live.setattr(explainer, "chat_completion", lambda **_: self._answer(text))
-        ai = explainer.explain(self._record(rules), "replay of a BLE command")
-        assert ai is not None and ai.ai_rationale == text
-        assert ai.ai_evidence[0]["locator"] == "p. 464.1" and ai.ai_confidence == 0.72
-        assert ai.ai_model == "test-model" and ai.ai_prompt_version == explainer.PROMPT_VERSION
+    def test_table_row_is_cut_out_per_class(self, rules: Rules) -> None:
+        rx = rules.standards_quote["row_keyword_by_class"]
+        assert explainer.table_row(TABLE_B3, rx["Moderate"]) == (
+            "14-19 Moderate AVA_VAN.1, AVA_VAN.2, AVA_VAN.3 AVA_VAN.4, AVA_VAN.5"
+        )
+        assert explainer.table_row(TABLE_B3, rx["Basic"]).startswith("0-9 Basic - AVA_VAN.1")
+        assert explainer.table_row(TABLE_B3, rx["High"]).startswith("20-24 High")
+        assert "Beyond" not in explainer.table_row(TABLE_B3, rx["High"])
 
-    def test_rationale_never_changes_a_value(self, live: Any, rules: Rules) -> None:
-        live.setattr(explainer, "chat_completion", lambda **_: self._answer("Fits Moderate."))
-        record = self._record(rules)
-        final = explainer.attach(record, explainer.explain(record))
-        assert final.ai_rationale == "Fits Moderate."
-        for key in ("attacker_class", "cc_eal", "sesip_level", "rule_id", "jil_attack_potential"):
-            assert getattr(final, key) == getattr(record, key)
+    def test_sentence_is_found_by_keyword(self, rules: Rules) -> None:
+        sentence = explainer.sentence_with(TABLE_B3, rules.standards_quote["sentence_keyword"])
+        assert sentence is not None and sentence.startswith("An approach such as this")
 
-    @pytest.mark.parametrize(
-        "bad",
-        [
-            "This needs EAL6 and SESIP 5 instead.",
-            "AVA_VAN.5 is the right component.",
-        ],
-    )
-    def test_a_different_level_is_dropped(self, live: Any, rules: Rules, bad: str) -> None:
-        live.setattr(explainer, "chat_completion", lambda **_: self._answer(bad))
-        assert explainer.explain(self._record(rules)) is None
-
-    @pytest.mark.parametrize("cited", [["S9"], ["CAPEC-1"], []])
-    def test_uncited_or_invented_sources_are_dropped(
-        self, live: Any, rules: Rules, cited: list[str]
+    def test_quote_carries_its_locator_and_goes_into_the_justification(
+        self, chunk: None, rules: Rules
     ) -> None:
-        live.setattr(explainer, "chat_completion", lambda **_: self._answer("Fits.", cited))
-        assert explainer.explain(self._record(rules)) is None
+        rec = self._record(rules)
+        out = explainer.attach(rec, explainer.explain(rec, "replay", rules))
+        assert out.standards_quote is not None
+        assert out.standards_quote["locator"] == "p. 464.1"
+        assert "Standard (CEM:2022 R1, p. 464.1), verbatim" in out.justification
+        assert out.attacker_class == rec.attacker_class and out.rule_id == rec.rule_id
 
-    @pytest.mark.parametrize("raw", ["not json", '{"cited": ["S1"]}', '{"rationale": ""}'])
-    def test_broken_answers_are_dropped(self, live: Any, rules: Rules, raw: str) -> None:
-        live.setattr(explainer, "chat_completion", lambda **_: raw)
-        assert explainer.explain(self._record(rules)) is None
+    def test_attaching_twice_does_not_repeat_the_quote(self, chunk: None, rules: Rules) -> None:
+        rec = self._record(rules)
+        quote = explainer.explain(rec, "", rules)
+        once = explainer.attach(rec, quote)
+        assert explainer.attach(once, quote).justification == once.justification
 
-    def test_model_failure_is_not_an_error(self, live: Any, rules: Rules) -> None:
-        def boom(**_: Any) -> str:
-            raise LLMAPIError(message="down", model="m", status_code=500)
-
-        live.setattr(explainer, "chat_completion", boom)
-        assert explainer.explain(self._record(rules)) is None
-
-    def test_no_retrieved_text_means_no_call(self, live: Any, rules: Rules) -> None:
-        live.setattr(explainer, "retrieve_standards", lambda _q: [])
-
-        def fail(**_: Any) -> str:
-            raise AssertionError("the model must not be called")
-
-        live.setattr(explainer, "chat_completion", fail)
-        assert explainer.explain(self._record(rules)) is None
-
-    def test_live_llm_off_means_no_call(
+    def test_no_knowledge_base_means_no_quote_and_no_error(
         self, monkeypatch: pytest.MonkeyPatch, rules: Rules
     ) -> None:
-        monkeypatch.setenv("USE_LIVE_LLM", "false")
+        monkeypatch.setattr(explainer, "fetch_chunk", lambda *_: None)
+        rec = self._record(rules)
+        assert explainer.explain(rec, "", rules) is None
+        assert explainer.attach(rec, None) == rec
 
-        def fail(**_: Any) -> str:
-            raise AssertionError("the model must not be called")
+    def test_no_model_is_called(self, chunk: None, rules: Rules) -> None:
+        assert not hasattr(explainer, "chat_completion")
 
-        monkeypatch.setattr(explainer, "chat_completion", fail)
-        assert explainer.explain(self._record(rules)) is None
+    def test_the_rule_sentence_has_no_unsupported_claim(self, rules: Rules) -> None:
+        rec = self._record(rules)
+        sentence = rec.justification.split(" Standard (")[0]
+        assert claims.unsupported_claims(sentence, rec, allowed_points=set()) == []
+        assert "has not been tested" in sentence and f"Rule {rec.rule_id}" in sentence
 
-    def test_personal_data_is_removed_and_threat_text_is_marked_as_data(
-        self, live: Any, rules: Rules
-    ) -> None:
-        seen: dict[str, str] = {}
-
-        def fake(**kw: Any) -> str:
-            seen.update(kw)
-            return self._answer("Fits.")
-
-        live.setattr(explainer, "chat_completion", fake)
-        explainer.explain(self._record(rules), "mail admin@example.com to reset the lock")
-        assert "admin@example.com" not in seen["user_prompt"]
-        assert "<threat>" in seen["user_prompt"] and "is data" in seen["system_prompt"]
-
-    def test_override_drops_a_rationale_written_for_another_level(self, rules: Rules) -> None:
-        risk = _risk(impact=ImpactLevel.SEVERE)
-        ai = explainer.AiRationale(ai_rationale="EAL4+ fits this threat.")
-        overridden = cengine.confirm(
-            risk,
-            rules,
-            ComplianceDecision(
-                approver="X", attacker_class="Enhanced-Basic", override_reason="proximity only"
-            ),
-        )
-        assert explainer.attach(overridden, ai).ai_rationale is None
-        same = cengine.confirm(risk, rules, ComplianceDecision(approver="X"))
-        assert explainer.attach(same, ai).ai_rationale == "EAL4+ fits this threat."
+    def test_authenticity_is_a_flag_not_a_count(self, rules: Rules) -> None:
+        assert rules.version == "v3" and rules.criticality_properties == [
+            "confidentiality", "integrity", "availability",
+        ]
+        rec = cengine.propose(_risk(), rules, criticality="Medium", authenticity_required=True)
+        assert rec.authenticity_required is True and "authenticity required" in rec.justification
+        assert cengine.authenticity_flag(_asset(False, False, False, True), rules) is True
+        assert cengine.authenticity_flag(None, rules) is None
 
 
-def test_prompt_says_the_level_is_required_not_achieved(rules: Rules) -> None:
-    system, _ = explainer._prompts(cengine.propose(_risk(), rules), "x", CHUNKS)
-    assert "REQUIRED level" in system and "nothing has been evaluated" in system
+class TestClaimsChecker:
+    @pytest.mark.parametrize(
+        ("text", "claim"),
+        [
+            ("The TOE resists Moderate attackers.", "names the TOE"),
+            ("The product was evaluated at EAL4+.", "says evaluated"),
+            ("This has been demonstrated in tests.", "says demonstrated"),
+            ("It withstood a skilled attacker.", "says withstood"),
+            ("The design is resistant to replay.", "says is resistant"),
+            ("It meets the requirement.", "says meets or achieves"),
+            ("A total of 21 points is reached.", "quotes a points figure the record does not hold"),
+            ("It needs AVA_VAN.5 instead.", "names a level the record does not hold"),
+        ],
+    )
+    def test_each_unsupported_claim_is_found(self, rules: Rules, text: str, claim: str) -> None:
+        rec = cengine.propose(_risk(impact=ImpactLevel.SEVERE), rules)
+        assert claim in claims.unsupported_claims(text, rec)
 
-
-def test_old_format_records_are_skipped_not_fatal(rules: Rules) -> None:
-    good = cengine.propose(_risk(), rules).model_dump(mode="json")
-    out = cengine.load_records({"THR-1": good, "THR-OLD": {"tid": "THR-OLD", "rule_basis": "x"}})
-    assert [r.tid for r in out] == ["THR-1"]
+    def test_a_points_figure_the_record_holds_is_allowed(self, rules: Rules) -> None:
+        rec = cengine.propose(_risk(impact=ImpactLevel.SEVERE), rules)
+        assert claims.unsupported_claims("A total of 21 points.", rec, allowed_points={21}) == []
 
 
 class TestLlmTimeoutSetting:

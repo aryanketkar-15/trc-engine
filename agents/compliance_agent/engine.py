@@ -1,15 +1,15 @@
 """Attack-resistance mapping (Compliance agent): a rule base, no AI inference.
 
 risk + asset criticality -> attacker class (rules CR-1 to CR-5, expert confirms) -> required
-resistance, JIL attack potential, assurance component, SESIP level and CC EAL. An LLM may add a
-written rationale (explainer.py) but never decides a value. Every record is confirmed by a named
-expert.
+resistance, JIL attack potential, assurance component, SESIP level and CC EAL. The written
+rationale (explainer.py) is a deterministic sentence from the rule plus a verbatim passage of the
+standard with its locator; no model text. Every record is confirmed by a named expert.
 """
 
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
@@ -22,7 +22,8 @@ from agents.risk_agent.schemas import RiskAssessment, RiskLevel, Treatment
 if TYPE_CHECKING:
     from agents.threat_agent.schemas import AssetModel
 
-DEFAULT_RULES_PATH = Path(__file__).with_name("rules.json")
+DEFAULT_RULES_PATH = Path(__file__).with_name("rules_v3.json")
+_ALL_PROPERTIES = ["confidentiality", "integrity", "availability", "authenticity"]
 UNKNOWN = "Unknown"
 
 
@@ -48,6 +49,9 @@ class Rules:
     citations: list[dict[str, str]]
     high_at_least: int
     medium_at_least: int
+    criticality_properties: list[str] = field(default_factory=lambda: list(_ALL_PROPERTIES))
+    flag_property: str | None = None
+    standards_quote: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
     def load(cls, path: Path | None = None) -> Rules:
@@ -62,6 +66,11 @@ class Rules:
             citations=list(data.get("citations", [])),
             high_at_least=int(data.get("asset_criticality", {}).get("high_at_least", 3)),
             medium_at_least=int(data.get("asset_criticality", {}).get("medium_at_least", 2)),
+            criticality_properties=list(
+                data.get("asset_criticality", {}).get("properties", _ALL_PROPERTIES)
+            ),
+            flag_property=data.get("asset_criticality", {}).get("flag_property"),
+            standards_quote=dict(data.get("standards_quote", {})),
         )
         needed = ("required_resistance", "jil_attack_potential", "assurance_component")
         for name in rules.classes:
@@ -100,6 +109,9 @@ class ComplianceRecord(BaseModel):
     cc_eal: str
     rule_id: str
     asset_criticality: str = UNKNOWN
+    authenticity_required: bool | None = None
+    standards_quote: dict[str, str] | None = None
+    rationale_source: str = "rule"
     citations: list[dict[str, str]] = Field(default_factory=list)
     ai_rationale: str | None = None
     ai_evidence: list[dict[str, Any]] = Field(default_factory=list)
@@ -162,13 +174,21 @@ def _lookup(rules: Rules, attacker_class: str) -> dict[str, Any]:
 
 
 def asset_criticality(asset: AssetModel | None, rules: Rules) -> str:
-    """High, Medium or Low from how many security properties the asset requires."""
+    """High, Medium or Low from how many of the rule base's properties the asset requires."""
     if asset is None:
         return UNKNOWN
-    required = sum(1 for v in asset.security_attributes.model_dump().values() if v)
+    attrs = asset.security_attributes.model_dump()
+    required = sum(1 for name in rules.criticality_properties if attrs.get(name))
     if required >= rules.high_at_least:
         return "High"
     return "Medium" if required >= rules.medium_at_least else "Low"
+
+
+def authenticity_flag(asset: AssetModel | None, rules: Rules) -> bool | None:
+    """Whether the asset requires the flag property (authenticity); None if it is not known."""
+    if asset is None or not rules.flag_property:
+        return None
+    return bool(asset.security_attributes.model_dump().get(rules.flag_property))
 
 
 def suggested_class(
@@ -192,10 +212,24 @@ def suggested_class(
     return chosen, rule_id
 
 
-def propose(risk: RiskAssessment, rules: Rules, *, criticality: str = UNKNOWN) -> ComplianceRecord:
+def propose(
+    risk: RiskAssessment,
+    rules: Rules,
+    *,
+    criticality: str = UNKNOWN,
+    authenticity_required: bool | None = None,
+) -> ComplianceRecord:
     """Suggest the mapping for one approved risk (status pending_human)."""
     chosen, rule_id = suggested_class(risk, rules, criticality)
-    return _build(risk, rules, chosen, rule_id, overridden=False, criticality=criticality)
+    return _build(
+        risk,
+        rules,
+        chosen,
+        rule_id,
+        overridden=False,
+        criticality=criticality,
+        authenticity_required=authenticity_required,
+    )
 
 
 def _build(
@@ -208,21 +242,26 @@ def _build(
     override_reason: str | None = None,
     notes: str | None = None,
     criticality: str = UNKNOWN,
+    authenticity_required: bool | None = None,
 ) -> ComplianceRecord:
     row = _lookup(rules, attacker_class)
     suggested, _ = suggested_class(risk, rules, criticality)
+    flag = ""
+    if authenticity_required is not None:
+        flag = f", authenticity {'required' if authenticity_required else 'not required'}"
     why = (
-        f"Risk {risk.effective_risk.value} "
-        f"({'expert-adjusted' if risk.adjusted_risk else 'computed'}) with attack feasibility "
-        f"{risk.attack_feasibility.value} and asset criticality {criticality} maps by rule "
-        f"{rule_id} to attacker class {suggested}."
+        f"Rule {rule_id} (rule base {rules.version}): effective risk {risk.effective_risk.value} "
+        f"({'expert-adjusted' if risk.adjusted_risk else 'computed'}), attack feasibility "
+        f"{risk.attack_feasibility.value}, asset criticality {criticality}{flag} give "
+        f"attacker class {suggested}."
     )
     if overridden:
         why += f" The expert chose {attacker_class} instead: {override_reason}."
     why += (
         f" Class {attacker_class} requires: {row['required_resistance']}; JIL attack potential "
         f"{row['jil_attack_potential']}; assurance component {row['assurance_component']}; "
-        f"{row['sesip_level']}; {row['cc_eal']}."
+        f"{row['sesip_level']}; {row['cc_eal']}. This is the level the product must resist; "
+        "it has not been tested."
     )
     return ComplianceRecord(
         compliance_id=f"CMP-{risk.tid}",
@@ -241,6 +280,7 @@ def _build(
         cc_eal=str(row["cc_eal"]),
         rule_id=rule_id if not overridden else "EXPERT-OVERRIDE",
         asset_criticality=criticality,
+        authenticity_required=authenticity_required,
         citations=list(rules.citations),
         overridden=overridden,
         override_reason=override_reason if overridden else None,
@@ -258,9 +298,12 @@ def confirm(
     decision: ComplianceDecision,
     *,
     criticality: str = UNKNOWN,
+    authenticity_required: bool | None = None,
 ) -> ComplianceRecord:
     """Apply the expert's decision and return the confirmed record."""
-    proposed = propose(risk, rules, criticality=criticality)
+    proposed = propose(
+        risk, rules, criticality=criticality, authenticity_required=authenticity_required
+    )
     chosen = decision.attacker_class
     if chosen and chosen != proposed.suggested_attacker_class:
         record = _build(
@@ -272,6 +315,7 @@ def confirm(
             override_reason=decision.override_reason,
             notes=decision.notes,
             criticality=criticality,
+            authenticity_required=authenticity_required,
         )
     else:
         record = proposed.model_copy(update={"notes": decision.notes})

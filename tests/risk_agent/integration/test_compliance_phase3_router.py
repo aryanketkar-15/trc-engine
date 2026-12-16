@@ -52,47 +52,40 @@ def test_propose_uses_the_asset_facts(env: Any) -> None:
     assert rec["asset_criticality"] in ("High", "Medium", "Low")
 
 
-def test_explain_adds_a_rationale_that_confirm_keeps(
+def test_explain_adds_the_standards_text_that_confirm_keeps(
     env: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     client, path = env
-    ai = explainer.AiRationale(
-        ai_rationale="AVA_VAN.4 resists Moderate attackers.",
-        ai_evidence=[{"doc": "CEM:2022 R1", "locator": "p. 464.1"}],
-        ai_confidence=0.72,
-        ai_model="test-model",
+    text = (
+        "Table B.3 0-9 Basic - AVA_VAN.1 10-13 Enhanced- Basic AVA_VAN.1 14-19 Moderate "
+        "AVA_VAN.1, AVA_VAN.2, AVA_VAN.3 AVA_VAN.4, AVA_VAN.5 20-24 High AVA_VAN.1 "
+        "=>25 Beyond High AVA_VAN.1 - An approach such as this gives an indication of the "
+        "level of resistance to attack required."
     )
-    seen: dict[str, str] = {}
-
-    def fake(record: Any, threat_text: str = "") -> explainer.AiRationale:
-        seen["threat"] = threat_text
-        return ai
-
-    monkeypatch.setattr(explainer, "explain", fake)
+    monkeypatch.setattr(
+        explainer,
+        "fetch_chunk",
+        lambda doc, loc: {"standard": "Common Criteria", "doc": doc, "locator": loc, "text": text},
+    )
     rec = client.post("/compliance-agent/propose", json={"explain": True}).json()["proposals"][0]
-    assert rec["ai_rationale"] == ai.ai_rationale and seen["threat"]
-
-    item = {
-        "tid": "THR-A",
-        "decision": {"approver": "Dr. A"},
-        "ai": ai.model_dump(mode="json"),
-    }
-    res = client.post("/compliance-agent/confirm", json={"items": [item]}).json()
+    assert rec["standards_quote"]["locator"] == "p. 464.1" and rec["ai_rationale"] is None
+    res = client.post(
+        "/compliance-agent/confirm", json={"items": [{"tid": "THR-A", "decision": {"approver": "Dr. A"}}]}
+    ).json()
     assert res["rationale_dropped"] == []
     stored = StateManager(path).get_compliance_records()["THR-A"]
-    assert stored["ai_rationale"] == ai.ai_rationale  # type: ignore[index]
+    assert stored["standards_quote"]["table_row"].startswith("14-19 Moderate")  # type: ignore[index]
     assert stored["cc_eal"] == "EAL4+"  # type: ignore[index]
 
 
-def test_confirm_drops_a_rationale_that_names_another_level(env: Any) -> None:
+def test_model_text_sent_with_a_confirmation_is_never_stored(env: Any) -> None:
     client, path = env
     item = {
         "tid": "THR-A",
         "decision": {"approver": "Dr. A"},
         "ai": {"ai_rationale": "This needs EAL6."},
     }
-    res = client.post("/compliance-agent/confirm", json={"items": [item]}).json()
-    assert res["rationale_dropped"] == ["THR-A"]
+    client.post("/compliance-agent/confirm", json={"items": [item]})
     stored = StateManager(path).get_compliance_records()["THR-A"]
     assert stored["ai_rationale"] is None and stored["cc_eal"] == "EAL4+"  # type: ignore[index]
 
