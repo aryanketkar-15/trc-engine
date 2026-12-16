@@ -13,6 +13,7 @@ from agents.compliance_agent.engine import ComplianceDecision, Rules, RulesError
 from agents.risk_agent import engine, suggester
 from agents.risk_agent.engine import Ratings
 from agents.risk_agent.schemas import (
+    ControlEffect,
     Feasibility,
     ImpactLevel,
     ImpactRatings,
@@ -25,6 +26,11 @@ from scrp.state_manager import NotApprovedError, StateManager
 from tests.risk_agent.unit.test_risk_engine import _threat
 
 M, S = ImpactLevel.MODERATE, ImpactLevel.SEVERE
+
+
+EFFECT = ControlEffect(
+    description="test control", assumed_levels_harder=1, assumption_id="TEST"
+)
 
 
 @pytest.fixture(scope="module")
@@ -48,7 +54,7 @@ def _reduce(approver: str = "Dr. A", **kw: Any) -> TreatmentDecision:
     return TreatmentDecision(
         treatment=Treatment.REDUCE,
         rationale="add a nonce",
-        residual_risk=RiskLevel.LOW,
+        control_effect=EFFECT,
         residual_reason="replay no longer possible",
         approver=approver,
         **kw,
@@ -156,20 +162,13 @@ class TestRegenerateAfterRejection:
         seen: dict[str, str] = {}
         answer = json.dumps(
             {
-                "impact": {
-                    "safety": None,
-                    "financial": "Major",
-                    "operational": "Major",
-                    "privacy": None,
-                },
-                "feasibility": {
-                    "elapsed_time": "1_week",
-                    "expertise": "layman",
-                    "knowledge": "public",
-                    "window": "easy",
-                    "equipment": "standard",
-                },
-                "reason": "Cheap remote attack.",
+                "adjustments": [
+                    {
+                        "item": "equipment",
+                        "to": "specialized",
+                        "reason": "a captured BLE unlock command needs a radio sniffer",
+                    }
+                ]
             }
         )
 
@@ -184,8 +183,10 @@ class TestRegenerateAfterRejection:
             _threat(), None, valid, feedback="attack is cheaper than you think", previous=prev
         )
         assert "attack is cheaper than you think" in seen["user"]
-        assert "previous_suggestion" in seen["user"]
-        assert (new.suggestion_basis or "").startswith("LLM suggestion")
+        assert "previous_adjustments" in seen["user"]
+        assert new.suggestion_source == "rule+llm"
+        assert new.feasibility_factors is not None
+        assert new.feasibility_factors.equipment == "specialized"
 
     def test_without_llm_the_expert_is_told_to_enter_ratings(
         self, monkeypatch: pytest.MonkeyPatch, ratings: Ratings

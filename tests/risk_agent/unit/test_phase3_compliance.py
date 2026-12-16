@@ -14,6 +14,7 @@ from agents.compliance_agent.engine import ComplianceDecision, Rules
 from agents.risk_agent import engine, report
 from agents.risk_agent.engine import Ratings
 from agents.risk_agent.schemas import (
+    ControlEffect,
     Feasibility,
     ImpactLevel,
     ImpactRatings,
@@ -45,6 +46,11 @@ CHUNKS = [
 ]
 
 
+EFFECT = ControlEffect(
+    description="test control", assumed_levels_harder=1, assumption_id="TEST"
+)
+
+
 @pytest.fixture(scope="module")
 def rules() -> Rules:
     return Rules.load()
@@ -64,7 +70,7 @@ def _risk(
         TreatmentDecision(
             treatment=Treatment.REDUCE,
             rationale="add a control",
-            residual_risk=RiskLevel.LOW,
+            control_effect=EFFECT,
             residual_reason="control added",
             approver="Dr. A",
         ),

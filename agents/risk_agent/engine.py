@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from agents.risk_agent.schemas import (
+    ControlEffect,
     Feasibility,
     FeasibilityFactors,
     ImpactLevel,
@@ -16,11 +17,12 @@ from agents.risk_agent.schemas import (
     RiskInput,
     RiskLevel,
     RiskStatus,
+    Treatment,
     TreatmentDecision,
 )
 from agents.threat_agent.schemas import ThreatScenario
 
-DEFAULT_RATINGS_PATH = Path(__file__).with_name("ratings.json")
+DEFAULT_RATINGS_PATH = Path(__file__).with_name("ratings_v3.json")
 
 _RISK_ORDER = {RiskLevel.HIGH: 0, RiskLevel.MEDIUM: 1, RiskLevel.LOW: 2}
 _IMPACT_ORDER = {
@@ -45,6 +47,9 @@ class Ratings:
     points: dict[str, dict[str, int]]
     thresholds: list[tuple[int, Feasibility]]
     matrix: dict[str, dict[str, dict[str, str]]]
+    baseline: dict[str, Any] = field(default_factory=dict)
+    treatment: dict[str, Any] = field(default_factory=dict)
+    residual: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
     def load(cls, path: Path | None = None) -> Ratings:
@@ -64,6 +69,9 @@ class Ratings:
             points=data["feasibility_points"],
             thresholds=thresholds,
             matrix=data["risk_matrix"],
+            baseline=data.get("baseline", {}),
+            treatment=data.get("treatment", {}),
+            residual=data.get("residual", {}),
         )
         ratings._check_complete()
         return ratings
@@ -149,6 +157,13 @@ def score(
         suggestion_source=risk_input.suggestion_source,
         evidence_confidence=scenario.confidence_score,
         suggestion_basis=risk_input.suggestion_basis,
+        baseline_impact=risk_input.baseline_impact,
+        baseline_factors=risk_input.baseline_factors,
+        baseline_rule_ids=list(risk_input.baseline_rule_ids),
+        rating_adjustments=list(risk_input.rating_adjustments),
+        model_view_note=risk_input.model_view_note,
+        data_gaps=list(risk_input.data_gaps),
+        rating_settings=risk_input.rating_settings,
         threat_fingerprint=threat_fingerprint
         or f"{scenario.asset_fingerprint or ''}|{scenario.context_fingerprint or ''}",
         ratings_version=ratings.version,
@@ -189,7 +204,11 @@ def build_justification(
         f"{risk.value} risk."
     )
     if risk_input.suggestion_basis:
-        origin = {"llm": "AI suggestion", "rule": "Rule default"}.get(
+        origin = {
+            "llm": "AI suggestion",
+            "rule": "Rule baseline",
+            "rule+llm": "Rule baseline with AI adjustments",
+        }.get(
             risk_input.suggestion_source or "",
             "AI suggestion" if risk_input.ai_suggested else "Starting point",
         )
@@ -220,33 +239,122 @@ def rank_per_asset(assessments: list[RiskAssessment]) -> list[RiskAssessment]:
     return ranked
 
 
+_FEAS_HARDER = [Feasibility.HIGH, Feasibility.MEDIUM, Feasibility.LOW]
+
+
+def compute_residual(
+    assessment: RiskAssessment, effect: ControlEffect, ratings: Ratings
+) -> tuple[RiskLevel, dict[str, Any]]:
+    """Residual risk after a control, from the same tables (rule RR-3).
+
+    The control may only make the attack harder (factors move to a value with at least as many
+    points) and may only lower an impact axis. Returns the residual risk and what was computed.
+    """
+    detail: dict[str, Any] = {
+        "rule_id": "RR-3",
+        "ratings_version": ratings.version,
+        "control": effect.description,
+        "scripted": effect.scripted,
+    }
+    impact = assessment.impact
+    if effect.impact is not None:
+        merged = impact.model_dump()
+        for axis, new in effect.impact.model_dump().items():
+            if new is None:
+                continue
+            old = merged.get(axis)
+            worse = old is not None and (
+                _IMPACT_ORDER[ImpactLevel(new)] < _IMPACT_ORDER[ImpactLevel(old)]
+            )
+            if worse:
+                raise RatingsError(f"a control cannot raise the impact on {axis} ({old} to {new})")
+            merged[axis] = new
+        impact = ImpactRatings.model_validate(merged)
+        detail["impact_after"] = impact.model_dump(mode="json")
+    overall = overall_impact(impact, ratings)
+    feasibility = assessment.attack_feasibility
+    if effect.feasibility_factors:
+        if assessment.feasibility_factors is None:
+            raise RatingsError(
+                "the feasibility was rated directly, so a factor-based control effect cannot be "
+                "computed; state the effect as an assumed number of levels instead"
+            )
+        factors = assessment.feasibility_factors.model_dump()
+        for name, value in effect.feasibility_factors.items():
+            table = ratings.points.get(name)
+            if table is None or value not in table:
+                raise RatingsError(f"{name}='{value}' is not in the ratings table")
+            if table[value] < table[factors[name]]:
+                raise RatingsError(
+                    f"a control cannot make {name} easier ({factors[name]} to {value})"
+                )
+            factors[name] = value
+        points, feasibility = feasibility_from_factors(FeasibilityFactors(**factors), ratings)
+        detail["factors_after"] = factors
+        detail["points_after"] = points
+    elif effect.assumed_levels_harder:
+        index = _FEAS_HARDER.index(feasibility)
+        feasibility = _FEAS_HARDER[min(index + effect.assumed_levels_harder, 2)]
+        detail["assumption_id"] = effect.assumption_id
+        detail["assumed_levels_harder"] = effect.assumed_levels_harder
+    detail["feasibility_after"] = feasibility.value
+    detail["overall_impact_after"] = overall.value
+    residual = risk_from_matrix(overall, feasibility, ratings)
+    detail["risk_after"] = residual.value
+    return residual, detail
+
+
 def apply_treatment(
-    assessment: RiskAssessment, decision: TreatmentDecision, *, rejections: int = 0
+    assessment: RiskAssessment,
+    decision: TreatmentDecision,
+    *,
+    rejections: int = 0,
+    ratings: Ratings | None = None,
 ) -> RiskAssessment:
-    """Record the human decision. The assessment becomes approved with the approver's name."""
+    """Record the human decision. The assessment becomes approved with the approver's name.
+
+    The residual risk is never taken on trust: Retain keeps the effective risk (RR-1), Avoid gives
+    Low (RR-2), and Reduce or Share are computed from the control effect (RR-3).
+    """
+    ratings = ratings or Ratings.load()
     adjusted = decision.adjusted_risk
     if adjusted is not None and adjusted == assessment.risk:
         adjusted = None  # nothing to adjust
     effective = adjusted or assessment.risk
-    basis = "expert judgement"
-    if decision.treatment.value == "Retain":
-        # accepting a risk means the residual risk is the current (effective) risk
-        if decision.residual_risk != effective:
+    detail: dict[str, Any] | None = None
+    if decision.treatment == Treatment.RETAIN:
+        residual, basis = effective, "accepted as is (RR-1)"
+        if decision.residual_risk is not None and decision.residual_risk != effective:
             raise RatingsError(
                 "Retain keeps the risk as it is: residual risk must equal the current risk "
                 f"({effective.value})"
             )
-        basis = "accepted as is"
+    elif decision.treatment == Treatment.AVOID:
+        residual = RiskLevel(str(ratings.residual.get("avoid_residual", "Low")))
+        basis = "function removed (RR-2)"
+    else:
+        if decision.control_effect is None:
+            raise RatingsError("residual risk is not yet rated: state what the control changes")
+        residual, detail = compute_residual(assessment, decision.control_effect, ratings)
+        basis = "computed from the control effect (RR-3)"
+        if decision.control_effect.assumption_id:
+            basis += f"; assumption {decision.control_effect.assumption_id}"
+    if decision.residual_risk is not None and decision.residual_risk != residual:
+        raise RatingsError(
+            f"residual risk is computed as {residual.value}; {decision.residual_risk.value} "
+            "does not match"
+        )
     return assessment.model_copy(
         update={
             "adjusted_risk": adjusted,
             "adjustment_reason": decision.adjustment_reason if adjusted else None,
             "treatment": decision.treatment,
             "treatment_rationale": decision.rationale,
-            "residual_risk": decision.residual_risk,
+            "residual_risk": residual,
             "residual_basis": basis
             if not decision.residual_reason
             else f"{basis}: {decision.residual_reason}",
+            "residual_detail": detail,
             "status": RiskStatus.APPROVED,
             "approved_by": decision.approver,
             "rejections_before_approval": rejections,

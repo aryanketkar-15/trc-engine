@@ -12,6 +12,7 @@ from fastapi import HTTPException
 from agents.risk_agent import engine
 from agents.risk_agent.engine import Ratings
 from agents.risk_agent.schemas import (
+    ControlEffect,
     Feasibility,
     ImpactLevel,
     ImpactRatings,
@@ -34,6 +35,10 @@ from scrp.state_manager import (
 from scrp.trace import build_trace
 from tests.risk_agent.unit.test_risk_engine import _inp, _threat
 
+EFFECT = ControlEffect(
+    description="test control", assumed_levels_harder=1, assumption_id="TEST"
+)
+
 
 def _risk(tid: str = "THR-1", residual: RiskLevel = RiskLevel.LOW) -> dict[str, Any]:
     ri = RiskInput(
@@ -46,7 +51,9 @@ def _risk(tid: str = "THR-1", residual: RiskLevel = RiskLevel.LOW) -> dict[str, 
         TreatmentDecision(
             treatment=Treatment.REDUCE,
             rationale="add a control",
-            residual_risk=residual,
+            control_effect=EFFECT.model_copy(
+                update={"description": "control added" if residual == RiskLevel.LOW else "control only partly effective"}
+            ),
             residual_reason="control added",
             approver="Dr. A",
         ),
@@ -156,8 +163,8 @@ class TestNoSilentOverwrite:
         with pytest.raises(WouldOverwriteError) as caught:
             sm.commit_risk_assessments([_risk(residual=RiskLevel.MEDIUM)])
         fields = {c["field"] for c in caught.value.diff}
-        assert "residual_risk" in fields and "created_at" not in fields
-        assert sm.get_risk_assessments()["THR-1"]["residual_risk"] == "Low"  # type: ignore[index]
+        assert "residual_detail" in fields and "created_at" not in fields
+        assert sm.get_risk_assessments()["THR-1"]["residual_detail"]["control"] == "control added"  # type: ignore[index]
 
     def test_with_a_reason_the_old_version_goes_to_the_history(self, tmp_path: Path) -> None:
         sm, _ = _state(tmp_path)
@@ -165,9 +172,9 @@ class TestNoSilentOverwrite:
         sm.commit_risk_assessments(
             [_risk(residual=RiskLevel.MEDIUM)], supersede_reason="control only partly effective"
         )
-        assert sm.get_risk_assessments()["THR-1"]["residual_risk"] == "Medium"  # type: ignore[index]
+        assert sm.get_risk_assessments()["THR-1"]["residual_detail"]["control"] == "control only partly effective"  # type: ignore[index]
         history = sm.get_revision_history(f"risk:{run_id}")
-        assert history[-1]["records"][0]["residual_risk"] == "Low"  # type: ignore[index]
+        assert history[-1]["records"][0]["residual_detail"]["control"] == "control added"  # type: ignore[index]
         actions = [e.action for e in sm.get_audit_log()]
         assert "risk_supersede" in actions and sm.verify_integrity()["ok"]
 

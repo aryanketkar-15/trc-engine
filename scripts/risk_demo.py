@@ -11,7 +11,7 @@ asset and records your treatment decision (Reduce / Share / Retain / Avoid) and 
     python scripts/risk_demo.py --input projects/smart_door_lock_multi_use_case.json
     python scripts/risk_demo.py --auto --approver "Dr. Gaikwad"     # scripted run for rehearsal
 
-The rating tables are in agents/risk_agent/ratings.json and can be changed without touching code.
+The rating tables are in agents/risk_agent/ratings_v3.json and can be changed without touching code.
 """
 
 from __future__ import annotations
@@ -40,8 +40,10 @@ from rich.prompt import Prompt
 from rich.table import Table
 
 from agents.risk_agent import engine, suggester
+from agents.risk_agent.baseline import annotate_treatment
 from agents.risk_agent.engine import Ratings, RatingsError
 from agents.risk_agent.schemas import (
+    ControlEffect,
     FeasibilityFactors,
     ImpactLevel,
     ImpactRatings,
@@ -56,7 +58,9 @@ from agents.threat_agent.schemas import AssetModel, ThreatScenario
 from scrp.state_manager import StateManager
 
 console = Console(highlight=False)
-DEFAULT_SCRS = _ROOT / "demo_output" / "SCRS_demo.json"
+DEFAULT_SCRS = (
+    Path(os.environ.get("TRC_DEMO_OUTPUT_DIR") or _ROOT / "demo_output") / "SCRS_demo.json"
+)
 MAX_REJECTIONS = 3
 AXES = ("safety", "financial", "operational", "privacy")
 LEVEL_KEYS = {
@@ -182,7 +186,38 @@ def show_score(a: RiskAssessment) -> None:
     console.print(f"  [dim]why: {short(a.justification, 600)}[/dim]")
 
 
-def treatment_for(a: RiskAssessment, approver: str, auto: bool) -> TreatmentDecision:
+def ask_control_effect(a: RiskAssessment, ratings: Ratings) -> ControlEffect:
+    """What does the control change? The residual risk is computed from the answer."""
+    description = ""
+    while len(description) < 5:
+        description = ask("  What is the control (one sentence)?").strip()
+    names = ask(
+        f"  Which feasibility factors does it make harder? ({', '.join(ratings.points)}; "
+        "Enter for none)",
+        "",
+    ).strip()
+    changes: dict[str, str] = {}
+    for name in [n.strip() for n in names.split(",") if n.strip() in ratings.points]:
+        options = list(ratings.points[name])
+        was = a.feasibility_factors.model_dump()[name] if a.feasibility_factors else options[0]
+        console.print(f"    {name} (now {was}): " + ", ".join(options))
+        value = ask(f"    new {name}", was).strip()
+        if value in options:
+            changes[name] = value
+    if changes:
+        return ControlEffect(description=description, feasibility_factors=changes)
+    levels = ask("  No factor named. Assume the attack becomes this many levels harder (1 or 2)", "1")
+    return ControlEffect(
+        description=description,
+        assumed_levels_harder=int(levels) if levels in ("1", "2") else 1,
+        assumption_id="EXPERT-ASSUMPTION",
+    )
+
+
+def treatment_for(
+    a: RiskAssessment, approver: str, auto: bool, ratings: Ratings | None = None
+) -> TreatmentDecision:
+    ratings = ratings or Ratings.load()
     adjusted: RiskLevel | None = None
     adj_reason: str | None = None
     if not auto and ask("  Change the computed risk? (y/n)", "n").strip().lower() == "y":
@@ -190,21 +225,32 @@ def treatment_for(a: RiskAssessment, approver: str, auto: bool) -> TreatmentDeci
         while len((adj_reason or "").strip()) < 5:
             adj_reason = ask("  Reason for the change").strip()
     current = adjusted or a.risk
+    if a.treatment_hints:
+        console.print(f"  [dim]hints: {'; '.join(a.treatment_hints)}[/dim]")
     if auto:
-        if a.risk == RiskLevel.LOW:
+        # a scripted run takes the suggestion of the treatment rules and the labelled assumption
+        rule = f"{a.suggested_treatment_rule}: {a.suggested_treatment_reason}"
+        if a.suggested_treatment == Treatment.RETAIN:
             return TreatmentDecision(
                 treatment=Treatment.RETAIN,
-                rationale="Low risk accepted by the owner.",
-                residual_risk=a.risk,
+                rationale=f"{rule} (scripted run)",
                 approver=approver,
             )
+        assumption = ratings.residual["auto_assumption"]
         return TreatmentDecision(
             treatment=Treatment.REDUCE,
-            rationale="Add a control that removes the attack path.",
-            residual_risk=RiskLevel.LOW if a.risk == RiskLevel.MEDIUM else RiskLevel.MEDIUM,
-            residual_reason="The control reduces, but does not remove, the exposure.",
+            rationale=f"{rule} (scripted run)",
+            residual_reason=assumption["text"],
+            control_effect=ControlEffect(
+                description="Add a control that makes the attack path harder (scripted run).",
+                assumed_levels_harder=int(assumption["levels_harder"]),
+                assumption_id=str(assumption["id"]),
+                scripted=True,
+            ),
             approver=approver,
         )
+    suggested = a.suggested_treatment.value if a.suggested_treatment else "none"
+    console.print(f"  suggested treatment: {suggested} ({a.suggested_treatment_rule or '-'})")
     while True:
         key = ask("  Treatment: (r)educe  (s)hare  re(t)ain  (a)void", "r").strip().lower()
         if key in TREATMENT_KEYS:
@@ -213,20 +259,20 @@ def treatment_for(a: RiskAssessment, approver: str, auto: bool) -> TreatmentDeci
     rationale = ""
     while len(rationale) < 5:
         rationale = ask("  Rationale (why this decision)").strip()
+    effect = None
+    reason = None
     if treatment == Treatment.RETAIN:
-        residual = current
-        reason = None
-        console.print(f"  Retain keeps the risk as it is: residual risk = {residual.value}")
+        console.print(f"  Retain keeps the risk as it is: residual risk = {current.value}")
+    elif treatment == Treatment.AVOID:
+        reason = "the function is removed"
     else:
-        residual = RiskLevel(
-            ask("  Residual risk after treatment (Low/Medium/High)", "Low").strip().title()
-        )
-        reason = ask("  Why does this risk remain (or why is it gone)?").strip() or None
+        effect = ask_control_effect(a, ratings)
+        reason = ask("  Why does some risk remain?").strip() or None
     return TreatmentDecision(
         treatment=treatment,
         rationale=rationale,
-        residual_risk=residual,
-        residual_reason=reason or ("treated" if treatment == Treatment.AVOID else None),
+        residual_reason=reason,
+        control_effect=effect,
         approver=approver,
         adjusted_risk=adjusted,
         adjustment_reason=adj_reason,
@@ -265,7 +311,7 @@ def main() -> int:
     parser.add_argument("--approver", help="name recorded as the approver")
     parser.add_argument("--auto", action="store_true", help="accept suggestions (rehearsal)")
     parser.add_argument(
-        "--ratings", help="rating tables JSON (default: agents/risk_agent/ratings.json)"
+        "--ratings", help="rating tables JSON (default: agents/risk_agent/ratings_v3.json)"
     )
     parser.add_argument("--verbose", action="store_true")
     args = parser.parse_args()
@@ -303,7 +349,9 @@ def main() -> int:
         show_input(ri)
         while True:
             try:
-                assessment = engine.score(threat, ri, ratings)
+                assessment = annotate_treatment(
+                    engine.score(threat, ri, ratings), assets.get(threat.asset_id), ratings
+                )
             except RatingsError as exc:
                 console.print(f"[red]{exc}[/red]")
                 if args.auto:  # no one is there to type: use the rule default instead of asking
@@ -363,8 +411,9 @@ def main() -> int:
                 final.append(
                     engine.apply_treatment(
                         a,
-                        treatment_for(a, approver, args.auto),
+                        treatment_for(a, approver, args.auto, ratings),
                         rejections=sm.risk_rejection_count(a.tid),
+                        ratings=ratings,
                     )
                 )
                 break

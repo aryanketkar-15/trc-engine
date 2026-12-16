@@ -14,16 +14,20 @@ from agents.compliance_agent.engine import ComplianceDecision, Rules
 from agents.risk_agent import engine, report
 from agents.risk_agent.engine import Ratings
 from agents.risk_agent.schemas import (
+    ControlEffect,
     Feasibility,
     ImpactLevel,
     ImpactRatings,
     RiskInput,
-    RiskLevel,
     Treatment,
     TreatmentDecision,
 )
 from scrp.state_manager import StateManager
 from tests.risk_agent.unit.test_risk_engine import _threat
+
+EFFECT = ControlEffect(
+    description="test control", assumed_levels_harder=1, assumption_id="TEST"
+)
 
 
 def test_point_scales_follow_the_cem_attack_potential_table() -> None:
@@ -87,7 +91,8 @@ def _env(tmp_path: Path) -> StateManager:
                 TreatmentDecision(
                     treatment=tr,
                     rationale="decision recorded",
-                    residual_risk=scored.risk if retain else RiskLevel.LOW,
+                    residual_risk=scored.risk if retain else None,
+                    control_effect=None if retain else EFFECT,
                     residual_reason=None if retain else "control added",
                     approver="Dr. A",
                 ),

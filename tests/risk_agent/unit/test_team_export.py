@@ -17,6 +17,7 @@ from agents.compliance_agent.engine import ComplianceDecision, Rules
 from agents.risk_agent import engine
 from agents.risk_agent.engine import Ratings
 from agents.risk_agent.schemas import (
+    ControlEffect,
     Feasibility,
     ImpactLevel,
     ImpactRatings,
@@ -33,6 +34,11 @@ from tests.risk_agent.unit.test_risk_engine import _threat
 
 ROOT = Path(__file__).resolve().parents[3]
 UC = _threat().use_case_id
+
+
+EFFECT = ControlEffect(
+    description="test control", assumed_levels_harder=1, assumption_id="TEST"
+)
 
 
 def _approve_threat(sm: StateManager, tid: str, asset: str = "AS-1", **over: Any) -> Any:
@@ -60,7 +66,8 @@ def _approve_risk(
         TreatmentDecision(
             treatment=treatment,
             rationale="add a nonce to the command",
-            residual_risk=current if retain else RiskLevel.LOW,
+            residual_risk=current if retain else None,
+            control_effect=None if retain else EFFECT,
             residual_reason=None if retain else "replay no longer possible",
             approver="Dr. Gaikwad",
             adjusted_risk=adjusted,

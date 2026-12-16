@@ -9,13 +9,28 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from common.pii_redaction import redact_pii
 from config.settings import get_settings
 
 logger = logging.getLogger(__name__)
+
+#: In-process observers of every call (the Team 2 agent classes use one to report what a run asked
+#: the model). They get the raw call details and must not keep the prompt text.
+_listeners: list[Callable[[dict[str, Any]], None]] = []
+
+
+def add_call_listener(listener: Callable[[dict[str, Any]], None]) -> None:
+    _listeners.append(listener)
+
+
+def remove_call_listener(listener: Callable[[dict[str, Any]], None]) -> None:
+    if listener in _listeners:
+        _listeners.remove(listener)
 
 
 def record_call(
@@ -28,7 +43,26 @@ def record_call(
     response: str | None,
     latency_ms: int,
     error: str | None = None,
+    temperature: float | None = None,
+    seed: int | None = None,
 ) -> None:
+    details = {
+        "run_id": run_id,
+        "model": model,
+        "prompt_version": prompt_version,
+        "system_prompt": system_prompt,
+        "user_prompt": user_prompt,
+        "response": response,
+        "latency_ms": latency_ms,
+        "error": error,
+        "temperature": temperature,
+        "seed": seed,
+    }
+    for listener in list(_listeners):
+        try:
+            listener(details)
+        except Exception as exc:  # an observer must never break the call it observes
+            logger.warning("an LLM call listener failed: %s", exc)
     path = getattr(get_settings(), "LLM_AUDIT_PATH", None)
     if not path:
         return
@@ -42,6 +76,8 @@ def record_call(
         "user_prompt": redact_pii(user_prompt),
         "response": redact_pii(response) if response else None,
         "error": error,
+        "temperature": temperature,
+        "seed": seed,
     }
     try:
         target = Path(path)

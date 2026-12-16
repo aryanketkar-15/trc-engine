@@ -133,7 +133,11 @@ def one_run(
                 "feasibility": feasibility.value,
                 "overall_impact": overall.value,
                 "risk": risk.value,
-                "model_used": basis.startswith("LLM suggestion"),
+                "model_used": basis.startswith("LLM suggestion")
+                or suggestion.rating_settings is not None,
+                "adjustments_accepted": sum(a.accepted for a in suggestion.rating_adjustments),
+                "adjustments_rejected": sum(not a.accepted for a in suggestion.rating_adjustments),
+                "source": suggestion.suggestion_source,
             }
         )
     return rows
@@ -148,6 +152,10 @@ def show_run(number: int, rows: list[dict[str, Any]], seconds: float) -> None:
     used = sum(r["model_used"] for r in rows)
     fallbacks = len(rows) - used
     print(f"model suggestions used: {used} of {len(rows)}; rule-based fallbacks: {fallbacks}")
+    acc = sum(r.get("adjustments_accepted", 0) for r in rows)
+    rej = sum(r.get("adjustments_rejected", 0) for r in rows)
+    if acc or rej:
+        print(f"model changes to the baseline: {acc} accepted, {rej} rejected by the checks")
     print("impact values chosen (counts):")
     for axis in AXES:
         c = Counter(str(r["impact"][axis]) for r in rows)

@@ -115,18 +115,19 @@ def test_shared_key_records_the_reviewer_as_unverified(shared: TestClient, scrs:
 
 def test_changing_an_approved_risk_returns_the_diff_first(shared: TestClient, scrs: Path) -> None:
     shared.post("/risk-agent/approve", json={"decisions": [_decision("THR-A")]})
-    changed = _decision("THR-A", residual="Medium")
+    changed = _decision("THR-A")
+    changed["decision"]["control_effect"]["description"] = "the control is only partly effective"
     res = shared.post("/risk-agent/approve", json={"decisions": [changed]})
     assert res.status_code == 409
     detail = res.json()["detail"]
-    assert detail["tid"] == "THR-A" and "residual_risk" in {c["field"] for c in detail["diff"]}
-    assert StateManager(scrs).get_risk_assessments()["THR-A"]["residual_risk"] == "Low"  # type: ignore[index]
+    assert detail["tid"] == "THR-A" and "residual_detail" in {c["field"] for c in detail["diff"]}
+    assert StateManager(scrs).get_risk_assessments()["THR-A"]["residual_detail"]["control"] == "a nonce is added to the command"  # type: ignore[index]
     ok = shared.post(
         "/risk-agent/approve",
         json={"decisions": [changed], "supersede_reason": "control is only partly effective"},
     )
     assert ok.status_code == 200
-    assert StateManager(scrs).get_risk_assessments()["THR-A"]["residual_risk"] == "Medium"  # type: ignore[index]
+    assert StateManager(scrs).get_risk_assessments()["THR-A"]["residual_detail"]["control"] == "the control is only partly effective"  # type: ignore[index]
 
 
 def test_changing_a_confirmed_mapping_needs_a_reason(shared: TestClient) -> None:
@@ -170,7 +171,7 @@ def test_trace_and_chains_endpoints(shared: TestClient) -> None:
 def test_report_carries_versions_and_chains(shared: TestClient) -> None:
     shared.post("/risk-agent/approve", json={"decisions": [_decision("THR-A")]})
     data = shared.get("/risk-agent/report").json()
-    assert data["versions"]["state_version"] >= 1 and data["versions"]["ratings_versions"] == ["v1"]
+    assert data["versions"]["state_version"] >= 1 and data["versions"]["ratings_versions"] == ["v3"]
     assert data["attack_chains"] == []
     assert "## Versions" in shared.get("/risk-agent/report?format=markdown").text
 

@@ -164,7 +164,10 @@ def approve_risks(
     try:
         final = [
             engine.apply_treatment(
-                a, decisions[a.tid], rejections=state.risk_rejection_count(a.tid)
+                a,
+                decisions[a.tid],
+                rejections=state.risk_rejection_count(a.tid),
+                ratings=ratings,
             )
             for a in ranked
         ]

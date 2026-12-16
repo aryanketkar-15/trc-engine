@@ -17,7 +17,6 @@ import pytest
 
 from agents.risk_agent import suggester
 from agents.risk_agent.engine import Ratings
-from agents.risk_agent.schemas import ImpactLevel
 from common.llm_json import extract_json_text
 from config.settings import get_settings
 from tests.risk_agent.unit.test_risk_engine import _threat
@@ -122,29 +121,29 @@ def fake_ollama(monkeypatch: pytest.MonkeyPatch):
     get_settings.cache_clear()
 
 
-def _good_answer(valid: dict[str, list[str]]) -> str:
-    return json.dumps(
-        {
-            "impact": {
-                "safety": None,
-                "financial": "Moderate",
-                "operational": "Severe",
-                "privacy": None,
-            },
-            "feasibility": {k: v[0] for k, v in valid.items()},
-            "reason": "Remote and cheap.",
-        }
-    )
+QUOTE = "Replaying a captured BLE unlock"  # from the attack vector of the test threat
+
+
+def _adjust(**to: str) -> str:
+    items = [
+        {"item": k, "to": v, "reason": f"{QUOTE} command needs a different {k} than the baseline"}
+        for k, v in to.items()
+    ]
+    return json.dumps({"adjustments": items})
 
 
 @pytest.mark.parametrize("mode", ["plain", "fenced", "think", "prose"])
 def test_risk_agent_uses_the_model_whatever_the_wrapping(fake_ollama, mode: str) -> None:
     valid = {k: list(v) for k, v in Ratings.load().points.items()}
     fake_ollama.mode = mode
-    fake_ollama.answer = _good_answer(valid)
+    fake_ollama.answer = _adjust(window="easy")
     result = suggester.suggest(_threat(), None, valid)
-    assert (result.suggestion_basis or "").startswith("LLM suggestion"), mode
-    assert result.impact.operational == ImpactLevel.SEVERE
+    assert result.suggestion_source == "rule+llm", mode
+    assert result.feasibility_factors is not None and result.feasibility_factors.window == "easy"
+    assert result.rating_adjustments[0].span_field == "attack_vector"
+    assert result.rating_adjustments[0].span is not None
+    assert result.rating_settings is not None and result.rating_settings["temperature"] == 0.0
+    assert result.baseline_factors is not None and result.baseline_factors.window == "moderate"
 
 
 def test_risk_agent_falls_back_when_the_model_does_not_answer_in_json(fake_ollama) -> None:
@@ -152,56 +151,61 @@ def test_risk_agent_falls_back_when_the_model_does_not_answer_in_json(fake_ollam
     fake_ollama.mode = "garbage"
     fake_ollama.answer = "{}"
     result = suggester.suggest(_threat(), None, valid)
-    assert "rule-based" in (result.suggestion_basis or "")
+    assert result.suggestion_source == "rule"
+    assert "LLM unavailable" in (result.suggestion_basis or "")
+    assert result.data_gaps == ["elapsed_time", "expertise", "knowledge"]
 
 
-def _answer_with(valid: dict[str, list[str]], impact: dict[str, Any], **feasibility: Any) -> str:
-    feas = {k: v[0] for k, v in valid.items()} | feasibility
-    return json.dumps({"impact": impact, "feasibility": feas, "reason": "Remote and cheap."})
-
-
-@pytest.mark.parametrize("empty", ["Null", "None", " n/a ", "NA", ""])
-def test_words_for_no_value_on_an_unused_impact_axis_are_accepted(fake_ollama, empty: str) -> None:
+def test_an_empty_adjustment_list_keeps_the_baseline(fake_ollama) -> None:
     valid = {k: list(v) for k, v in Ratings.load().points.items()}
     fake_ollama.mode = "plain"
-    fake_ollama.answer = _answer_with(
-        valid,
-        {"safety": empty, "financial": "Moderate", "operational": "Severe", "privacy": "Null"},
-    )
+    fake_ollama.answer = json.dumps({"adjustments": []})
     result = suggester.suggest(_threat(), None, valid)
-    assert (result.suggestion_basis or "").startswith("LLM suggestion")
-    assert result.impact.safety is None and result.impact.privacy is None
-    assert result.impact.operational == ImpactLevel.SEVERE
+    assert result.suggestion_source == "rule"
+    assert result.impact == result.baseline_impact
+    assert result.feasibility_factors == result.baseline_factors
 
 
-@pytest.mark.parametrize("bad", ["Null", "None", "Unknown value"])
-def test_a_wrong_feasibility_value_is_still_rejected_and_falls_back(fake_ollama, bad: str) -> None:
+def test_a_change_of_more_than_one_step_is_rejected_and_recorded(fake_ollama) -> None:
     valid = {k: list(v) for k, v in Ratings.load().points.items()}
-    factor = next(iter(valid))
     fake_ollama.mode = "plain"
-    fake_ollama.answer = _answer_with(valid, {"operational": "Severe"}, **{factor: bad})
+    fake_ollama.answer = _adjust(window="unlimited")  # moderate -> unlimited is two steps
     result = suggester.suggest(_threat(), None, valid)
-    assert "rule-based" in (result.suggestion_basis or "")
-    assert not (result.suggestion_basis or "").startswith("LLM suggestion")
+    assert result.feasibility_factors is not None and result.feasibility_factors.window == "moderate"
+    assert [a.accepted for a in result.rating_adjustments] == [False]
+    assert "more than 1 step" in (result.rating_adjustments[0].rejected_because or "")
 
 
-def test_an_answer_with_no_impact_axis_uses_the_rule_default_and_can_be_scored(fake_ollama) -> None:
-    """The crash seen on a local model: all four axes empty -> RatingsError in an automatic run."""
+def test_an_impact_proposal_is_a_note_and_never_a_rating(fake_ollama) -> None:
+    valid = {k: list(v) for k, v in Ratings.load().points.items()}
+    fake_ollama.mode = "plain"
+    fake_ollama.answer = _adjust(operational="Severe")
+    result = suggester.suggest(_threat(), None, valid)
+    assert result.impact == result.baseline_impact
+    assert result.suggestion_source == "rule"
+    assert result.rating_adjustments[0].note_only is True
+    assert "no evidence in record" in (result.model_view_note or "")
+
+
+@pytest.mark.parametrize("item", ["elapsed_time", "expertise", "knowledge"])
+def test_a_factor_with_no_field_in_the_record_is_a_note(fake_ollama, item: str) -> None:
+    valid = {k: list(v) for k, v in Ratings.load().points.items()}
+    fake_ollama.mode = "plain"
+    fake_ollama.answer = _adjust(**{item: "2_months" if item == "elapsed_time" else "expert" if item == "expertise" else "sensitive"})
+    result = suggester.suggest(_threat(), None, valid)
+    assert result.feasibility_factors == result.baseline_factors
+    assert result.rating_adjustments[0].note_only and item in result.data_gaps
+
+
+def test_the_suggestion_can_be_scored_and_is_labelled(fake_ollama) -> None:
     from agents.risk_agent import engine
 
     valid = {k: list(v) for k, v in Ratings.load().points.items()}
-    fake_ollama.mode = "plain"
-    fake_ollama.answer = _answer_with(
-        valid, {"safety": None, "financial": "Null", "operational": "N/A", "privacy": None}
-    )
+    fake_ollama.mode = "garbage"
     threat = _threat()
     result = suggester.suggest(threat, None, valid)
-    assert "rule-based" in (result.suggestion_basis or "")
-    assert "model rated no impact axis" in (result.suggestion_basis or "")
-    # the suggestion can be scored, so nothing has to be typed in
     scored = engine.score(threat, result, Ratings.load())
-    # it is labelled as the rule default, not as the model's answer
-    assert result.suggestion_source == "rule"
-    assert scored.suggestion_source == "rule"
-    assert scored.ai_suggested is True  # unchanged meaning: suggested, not entered by the expert
-    assert "Rule default:" in scored.justification
+    assert scored.suggestion_source == "rule" and scored.ai_suggested is True
+    assert "Rule baseline:" in scored.justification
+    assert scored.baseline_rule_ids and scored.ratings_version == "v3"
+    assert scored.data_gaps == ["elapsed_time", "expertise", "knowledge"]

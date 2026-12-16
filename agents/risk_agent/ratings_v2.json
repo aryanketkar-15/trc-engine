@@ -1,0 +1,313 @@
+{
+  "ratings_version": "v2",
+  "references": [
+    "Attack-feasibility factors: ISO/SAE 21434 section 15.5 (elapsed time, expertise, knowledge of the item, window of opportunity, equipment)",
+    "Points per factor level: Common Criteria CEM:2022 R1, Table B.2 (calculation of attack potential)",
+    "Feasibility levels from the point total: High 0-13, Medium 14-19, Low 20 and above (higher total means a harder attack)",
+    "v2 adds the baseline rules (FB-*, IB-*), the treatment rules (TR-*) and the residual-risk rules (RR-*). The attack-feasibility points and risk matrix are unchanged from v1.",
+    "The project SRS (company document, p.7) names the treatment options Reduce, Share, Retain and Avoid and asks for a rationale per threat. The ISO/SAE 21434 text is not in our knowledge base, so no clause number is cited for the options."
+  ],
+  "impact_levels": [
+    "Negligible",
+    "Moderate",
+    "Major",
+    "Severe"
+  ],
+  "impact_aggregation": "max",
+  "feasibility_levels": [
+    "Low",
+    "Medium",
+    "High"
+  ],
+  "feasibility_points": {
+    "elapsed_time": {
+      "1_day": 0,
+      "1_week": 1,
+      "2_weeks": 2,
+      "1_month": 4,
+      "2_months": 7,
+      "3_months": 10,
+      "4_months": 13,
+      "5_months": 15,
+      "6_months": 17,
+      "more_than_6_months": 19
+    },
+    "expertise": {
+      "layman": 0,
+      "proficient": 3,
+      "expert": 6,
+      "multiple_experts": 8
+    },
+    "knowledge": {
+      "public": 0,
+      "restricted": 3,
+      "sensitive": 7,
+      "critical": 11
+    },
+    "window": {
+      "unlimited": 0,
+      "easy": 1,
+      "moderate": 4,
+      "difficult": 10
+    },
+    "equipment": {
+      "standard": 0,
+      "specialized": 4,
+      "bespoke": 7,
+      "multiple_bespoke": 9
+    }
+  },
+  "feasibility_thresholds": [
+    {
+      "max_points": 13,
+      "feasibility": "High"
+    },
+    {
+      "max_points": 19,
+      "feasibility": "Medium"
+    },
+    {
+      "max_points": 1000,
+      "feasibility": "Low"
+    }
+  ],
+  "risk_matrix": {
+    "Negligible": {
+      "Low": {
+        "risk": "Low"
+      },
+      "Medium": {
+        "risk": "Low"
+      },
+      "High": {
+        "risk": "Low"
+      }
+    },
+    "Moderate": {
+      "Low": {
+        "risk": "Medium"
+      },
+      "Medium": {
+        "risk": "Medium"
+      },
+      "High": {
+        "risk": "Medium"
+      }
+    },
+    "Major": {
+      "Low": {
+        "risk": "Medium"
+      },
+      "Medium": {
+        "risk": "High"
+      },
+      "High": {
+        "risk": "High"
+      }
+    },
+    "Severe": {
+      "Low": {
+        "risk": "Medium"
+      },
+      "Medium": {
+        "risk": "High"
+      },
+      "High": {
+        "risk": "High"
+      }
+    }
+  },
+  "baseline": {
+    "note": "A deterministic starting rating from facts the approved asset table holds. The model may move each item by at most max_steps on its scale and must give a reason that is checked; otherwise the baseline stays.",
+    "max_steps": 1,
+    "min_reason_chars": 20,
+    "feasibility": {
+      "exposure_text_from": [
+        "trust_zone",
+        "interfaces",
+        "location"
+      ],
+      "note": "The easiest-to-reach class that matches wins, because an attacker takes the easiest route.",
+      "exposure_classes": [
+        {
+          "rule_id": "FB-1",
+          "class": "remote",
+          "keywords": [
+            "cloud",
+            "internet",
+            "outside all zones",
+            "https",
+            "tls",
+            "mqtt",
+            "ota",
+            "http"
+          ],
+          "window": "easy",
+          "equipment": "standard"
+        },
+        {
+          "rule_id": "FB-2",
+          "class": "near",
+          "keywords": [
+            "phone",
+            "ble",
+            "bluetooth",
+            "wifi",
+            "nfc",
+            "local ui"
+          ],
+          "window": "moderate",
+          "equipment": "specialized"
+        },
+        {
+          "rule_id": "FB-3",
+          "class": "on-device",
+          "keywords": [
+            "bus",
+            "boot",
+            "secure storage",
+            "secure element",
+            "device zone",
+            "physical",
+            "uart",
+            "jtag"
+          ],
+          "window": "difficult",
+          "equipment": "specialized"
+        }
+      ],
+      "unknown": {
+        "rule_id": "FB-4",
+        "class": "not stated",
+        "window": "moderate",
+        "equipment": "standard"
+      },
+      "neutral": {
+        "rule_id": "FB-5",
+        "elapsed_time": "1_month",
+        "expertise": "proficient",
+        "knowledge": "restricted",
+        "note": "No fact in the asset table sets these three factors, so they start at a neutral value; the model may move each by one step with a reason."
+      }
+    },
+    "impact": {
+      "attacked_property": {
+        "Spoofing": "authenticity",
+        "Tampering": "integrity",
+        "Repudiation": "authenticity",
+        "InformationDisclosure": "confidentiality",
+        "DenialOfService": "availability",
+        "ElevationOfPrivilege": "integrity"
+      },
+      "axis_for_property": {
+        "confidentiality": "privacy",
+        "integrity": "operational",
+        "authenticity": "operational",
+        "availability": "operational"
+      },
+      "required": {
+        "rule_id": "IB-1",
+        "level": "Major"
+      },
+      "not_required": {
+        "rule_id": "IB-2",
+        "level": "Moderate"
+      },
+      "approved_severity": {
+        "rule_id": "IB-3",
+        "note": "If the approved asset table gives a damage severity and impact categories, they are used as they are."
+      },
+      "note": "Only the axis the attacked property maps to is rated. Safety and Financial are rated only when the asset table gives a severity for them, so the model cannot add them."
+    }
+  },
+  "treatment": {
+    "rules": [
+      {
+        "rule_id": "TR-1",
+        "when": {
+          "risk": [
+            "Low"
+          ]
+        },
+        "treatment": "Retain",
+        "reason": "The effective risk is Low, so the owner accepts it."
+      },
+      {
+        "rule_id": "TR-2",
+        "when": {
+          "risk": [
+            "Medium",
+            "High"
+          ],
+          "safety_at_least": "Major"
+        },
+        "treatment": "Reduce",
+        "reason": "A safety impact of Major or more is reduced, not accepted or shared."
+      },
+      {
+        "rule_id": "TR-4",
+        "when": {
+          "risk": [
+            "Medium",
+            "High"
+          ]
+        },
+        "treatment": "Reduce",
+        "reason": "The risk is above Low, so a control is added to lower it."
+      }
+    ],
+    "hints": [
+      {
+        "hint_id": "HINT-SHARE",
+        "when": {
+          "risk": [
+            "Medium"
+          ],
+          "zone_contains": [
+            "cloud"
+          ],
+          "no_safety": true
+        },
+        "text": "possible Share: crosses a cloud zone, expert to decide"
+      },
+      {
+        "hint_id": "HINT-AVOID",
+        "when": {
+          "risk": [
+            "High"
+          ],
+          "feasibility": [
+            "High"
+          ],
+          "impact": [
+            "Severe"
+          ]
+        },
+        "text": "consider Avoid: High risk, High feasibility and Severe impact, expert to decide"
+      }
+    ],
+    "note": "Avoid and Share are never suggested as a treatment; they appear only as hints. The suggestion is a starting point for the expert."
+  },
+  "residual": {
+    "rules": [
+      {
+        "rule_id": "RR-1",
+        "text": "Retain keeps the risk as it is: residual risk equals the effective risk."
+      },
+      {
+        "rule_id": "RR-2",
+        "text": "Avoid removes the exposed function: residual risk is Low."
+      },
+      {
+        "rule_id": "RR-3",
+        "text": "Reduce and Share: the expert states what the control changes (new, harder factor values and/or new impact axes). Residual feasibility, overall impact and risk are computed from the same tables. Without that the residual risk is 'not yet rated' and the decision cannot be signed off."
+      }
+    ],
+    "avoid_residual": "Low",
+    "auto_assumption": {
+      "id": "AUTO-R1",
+      "levels_harder": 1,
+      "text": "Scripted run: the control is assumed to make the attack one feasibility level harder; impact unchanged. This is an assumption, not an expert finding."
+    }
+  }
+}

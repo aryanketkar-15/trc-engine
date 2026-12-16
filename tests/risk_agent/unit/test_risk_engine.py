@@ -11,6 +11,7 @@ import pytest
 from agents.risk_agent import engine, suggester
 from agents.risk_agent.engine import Ratings, RatingsError
 from agents.risk_agent.schemas import (
+    ControlEffect,
     Feasibility,
     FeasibilityFactors,
     ImpactLevel,
@@ -39,6 +40,11 @@ COMPANY_ROWS = {
     "T5": ((None, M, S, None), M, "High", "Medium"),
     "T6": ((None, S, S, S), S, "Low", "Medium"),
 }
+
+
+EFFECT = ControlEffect(
+    description="test control", assumed_levels_harder=1, assumption_id="TEST"
+)
 
 
 @pytest.fixture(scope="module")
@@ -177,7 +183,7 @@ class TestScoreRankTreat:
             Feasibility.MEDIUM,
             RiskLevel.HIGH,
         )
-        assert a.risk == b.risk and a.ratings_version == "v1"
+        assert a.risk == b.risk and a.ratings_version == "v3"
         assert a.risk_id == "RISK-THR-1" and a.project_id == _threat().project_id
 
     def test_threat_mismatch_is_rejected(self, ratings: Ratings) -> None:
@@ -202,11 +208,11 @@ class TestScoreRankTreat:
 
     def test_reduce_needs_a_reason_and_creates_a_requirement(self, ratings: Ratings) -> None:
         a = self._scored(ratings, "THR-1", "AS-1", (None, M, S, M), "Medium")
-        with pytest.raises(ValueError, match="residual_reason"):
+        with pytest.raises(ValueError, match="control_effect"):
             TreatmentDecision(
                 treatment=Treatment.REDUCE,
                 rationale="add a nonce",
-                residual_risk=RiskLevel.LOW,
+                residual_reason="replay no longer possible",
                 approver="X",
             )
         done = engine.apply_treatment(
@@ -214,13 +220,14 @@ class TestScoreRankTreat:
             TreatmentDecision(
                 treatment=Treatment.REDUCE,
                 rationale="add a nonce",
-                residual_risk=RiskLevel.LOW,
+                control_effect=EFFECT,
                 residual_reason="replay no longer possible",
                 approver="Dr. A",
             ),
         )
         assert done.status.value == "approved" and done.approved_by == "Dr. A"
-        assert done.residual_risk == RiskLevel.LOW and engine.requires_requirement(done)
+        assert done.residual_risk == RiskLevel.MEDIUM and engine.requires_requirement(done)
+        assert done.residual_detail is not None and done.residual_detail["rule_id"] == "RR-3"
 
     def test_retain_keeps_the_current_risk(self, ratings: Ratings) -> None:
         a = self._scored(ratings, "THR-1", "AS-1", (None, M, S, M), "Medium")
@@ -233,7 +240,7 @@ class TestScoreRankTreat:
         with pytest.raises(RatingsError, match="Retain"):
             engine.apply_treatment(a, low)
         ok = engine.apply_treatment(a, low.model_copy(update={"residual_risk": RiskLevel.HIGH}))
-        assert ok.residual_basis == "accepted as is" and not engine.requires_requirement(ok)
+        assert ok.residual_basis == "accepted as is (RR-1)" and not engine.requires_requirement(ok)
 
 
 class TestIncompleteRatings:
@@ -253,8 +260,8 @@ class TestSuggester:
             _threat("AS-3", "THR-9", "InformationDisclosure"), asset
         )
         assert s.ai_suggested and s.impact.privacy is not None
-        assert "rule-based" in (s.suggestion_basis or "")
-        assert s.suggestion_source == "rule"
+        assert "rule baseline" in (s.suggestion_basis or "")
+        assert s.suggestion_source == "rule" and s.baseline_rule_ids
 
     def test_source_is_carried_to_the_assessment_and_named_in_the_justification(
         self, ratings: Ratings
@@ -263,7 +270,7 @@ class TestSuggester:
         rule = suggester.deterministic_suggestion(_threat("AS-3", "THR-9"), asset)
         llm = rule.model_copy(update={"suggestion_source": "llm"})
         expert = rule.model_copy(update={"ai_suggested": False, "suggestion_source": "expert"})
-        for ri, label in ((rule, "Rule default:"), (llm, "AI suggestion:")):
+        for ri, label in ((rule, "Rule baseline:"), (llm, "AI suggestion:")):
             out = engine.score(_threat("AS-3", "THR-9"), ri, ratings)
             assert out.suggestion_source == ri.suggestion_source
             assert out.ai_suggested is True and label in out.justification
@@ -286,42 +293,35 @@ class TestSuggester:
         s = suggester.suggest(_threat(), None, {k: list(v) for k, v in ratings.points.items()})
         assert s.feasibility_factors is not None
 
-    def test_llm_answer_is_parsed_and_bad_values_fall_back(
+    def test_llm_adjustments_are_checked_and_bad_answers_fall_back(
         self, monkeypatch: pytest.MonkeyPatch, ratings: Ratings
     ) -> None:
-        monkeypatch.setenv("USE_LIVE_LLM", "true")
         monkeypatch.setattr(
             suggester, "get_settings", lambda: type("S", (), {"USE_LIVE_LLM": True})()
         )
+        monkeypatch.setenv("USE_LIVE_LLM", "true")
         valid = {k: list(v) for k, v in ratings.points.items()}
         good = json.dumps(
             {
-                "impact": {
-                    "safety": None,
-                    "financial": "Major",
-                    "operational": "Severe",
-                    "privacy": None,
-                },
-                "feasibility": {
-                    "elapsed_time": "1_week",
-                    "expertise": "proficient",
-                    "knowledge": "public",
-                    "window": "easy",
-                    "equipment": "standard",
-                },
-                "reason": "Remote and cheap.",
+                "adjustments": [
+                    {
+                        "item": "window",
+                        "to": "easy",
+                        "reason": "Replaying a captured BLE unlock command is possible",
+                    }
+                ]
             }
         )
         monkeypatch.setattr(suggester, "chat_completion", lambda **_: good)
         s = suggester.suggest(_threat(), None, valid)
-        assert (s.suggestion_basis or "").startswith("LLM suggestion")
-        assert s.impact.operational == ImpactLevel.SEVERE
-        monkeypatch.setattr(
-            suggester, "chat_completion", lambda **_: good.replace("1_week", "tomorrow")
-        )
-        assert "rule-based" in (suggester.suggest(_threat(), None, valid).suggestion_basis or "")
+        assert s.suggestion_source == "rule+llm"
+        assert s.feasibility_factors is not None and s.feasibility_factors.window == "easy"
+        bad = good.replace("easy", "tomorrow")
+        monkeypatch.setattr(suggester, "chat_completion", lambda **_: bad)
+        s = suggester.suggest(_threat(), None, valid)
+        assert s.feasibility_factors == s.baseline_factors and not s.rating_adjustments[0].accepted
         monkeypatch.setattr(suggester, "chat_completion", lambda **_: "not json")
-        assert "rule-based" in (suggester.suggest(_threat(), None, valid).suggestion_basis or "")
+        assert "LLM unavailable" in (suggester.suggest(_threat(), None, valid).suggestion_basis or "")
 
 
 class TestStorageAndStaleness:

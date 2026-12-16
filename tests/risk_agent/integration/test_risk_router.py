@@ -76,8 +76,18 @@ def _decision(tid: str, treatment: str = "Reduce", residual: str = "Low") -> dic
         "decision": {
             "treatment": treatment,
             "rationale": "add a nonce to the command",
-            "residual_risk": residual,
-            "residual_reason": "replay is no longer possible",
+            **(
+                {"residual_risk": residual}
+                if treatment == "Retain"
+                else {
+                    "residual_reason": "replay is no longer possible",
+                    "control_effect": {
+                        "description": "a nonce is added to the command",
+                        "assumed_levels_harder": 1,
+                        "assumption_id": "TEST",
+                    },
+                }
+            ),
             "approver": "Dr. Gaikwad",
         },
     }
@@ -86,7 +96,7 @@ def _decision(tid: str, treatment: str = "Reduce", residual: str = "Low") -> dic
 def test_ratings_endpoint_returns_the_tables_in_use(env: Any) -> None:
     client, _, _ = env
     body = client.get("/risk-agent/ratings").json()
-    assert body["ratings_version"] == "v1" and "provisional" not in body
+    assert body["ratings_version"] == "v3" and "provisional" not in body
     assert body["risk_matrix"]["Severe"]["Medium"] == {"risk": "High"}
     assert body["factor_values"]["elapsed_time"][2] == "2_weeks"
 

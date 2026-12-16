@@ -13,6 +13,7 @@ from agents.compliance_agent.router import router as compliance_router
 from agents.risk_agent import engine
 from agents.risk_agent.engine import Ratings
 from agents.risk_agent.schemas import (
+    ControlEffect,
     Feasibility,
     ImpactLevel,
     ImpactRatings,
@@ -28,6 +29,11 @@ from tests.risk_agent.unit.test_risk_engine import _threat
 API_KEY = "trc-dev-secret-key"
 
 
+EFFECT = ControlEffect(
+    description="test control", assumed_levels_harder=1, assumption_id="TEST"
+)
+
+
 def _risk(tid: str, treatment: Treatment) -> dict[str, Any]:
     ri = RiskInput(
         tid=tid,
@@ -41,7 +47,8 @@ def _risk(tid: str, treatment: Treatment) -> dict[str, Any]:
         TreatmentDecision(
             treatment=treatment,
             rationale="decision recorded",
-            residual_risk=RiskLevel.HIGH if retain else RiskLevel.LOW,
+            residual_risk=RiskLevel.HIGH if retain else None,
+            control_effect=None if retain else EFFECT,
             residual_reason=None if retain else "control added",
             approver="Dr. A",
         ),

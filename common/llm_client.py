@@ -133,6 +133,8 @@ def chat_completion(
     run_id: str = "",
     timeout_seconds: float | None = None,
     max_tokens: int = _DEFAULT_MAX_TOKENS,
+    temperature: float | None = None,
+    seed: int | None = None,
 ) -> str:
     """Call OpenAI chat completions and return the raw text response.
 
@@ -152,6 +154,10 @@ def chat_completion(
                          log correlation.
         timeout_seconds: Per-request wall-clock timeout.  Raises
                          LLMTimeoutError if exceeded.
+        temperature:     Sampling temperature. None keeps the server default (unchanged
+                         behaviour); the rating calls pass 0 so that repeated runs agree.
+        seed:            Sampling seed, sent only when given. Both settings are recorded in the
+                         LLM audit log.
 
     Returns:
         Raw text content of the first choice's message.
@@ -196,8 +202,13 @@ def chat_completion(
     for attempt in range(1, _MAX_ATTEMPTS + _MAX_RATE_LIMIT_RETRIES + 1):
         try:
             started = time.perf_counter()
+            extra: dict[str, Any] = {}
+            if temperature is not None:
+                extra["temperature"] = temperature
+            if seed is not None:
+                extra["seed"] = seed
             response = _call_api(
-                client, resolved_model, system_prompt, user_prompt, max_tokens=max_tokens
+                client, resolved_model, system_prompt, user_prompt, max_tokens=max_tokens, **extra
             )
             record_call(
                 run_id=run_id,
@@ -207,6 +218,8 @@ def chat_completion(
                 user_prompt=user_prompt,
                 response=response,
                 latency_ms=int((time.perf_counter() - started) * 1000),
+                temperature=temperature,
+                seed=seed,
             )
 
             log_step(
@@ -377,6 +390,8 @@ def _call_api(
     system_prompt: str,
     user_prompt: str,
     max_tokens: int = _DEFAULT_MAX_TOKENS,
+    temperature: float | None = None,
+    seed: int | None = None,
 ) -> str:
     """Execute the raw OpenAI chat completions call.
 
@@ -401,10 +416,16 @@ def _call_api(
         {"role": "system", "content": system_prompt},
         {"role": "user", "content": user_prompt},
     ]
+    options: dict[str, Any] = {}
+    if temperature is not None:
+        options["temperature"] = temperature
+    if seed is not None:
+        options["seed"] = seed
     completion = client.chat.completions.create(
         model=model,
         messages=messages,
         max_tokens=max_tokens,
+        **options,
     )
     content = completion.choices[0].message.content
     if not content:

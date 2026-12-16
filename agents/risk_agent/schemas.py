@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field, model_validator
 
@@ -72,6 +72,55 @@ class FeasibilityFactors(BaseModel):
     equipment: str
 
 
+class RatingAdjustment(BaseModel):
+    """One change the model proposed to a baseline rating, and what the checks decided."""
+
+    model_config = ConfigDict(frozen=True)
+
+    item: str  # an impact axis or a feasibility factor
+    from_value: str | None
+    to_value: str | None
+    reason: str = ""
+    accepted: bool
+    rejected_because: str | None = None
+    #: For an applied change: the words repeated word for word from a record field, and the field.
+    span: str | None = None
+    span_field: str | None = None
+    #: True when the item has no evidence in the record: the proposal is kept as a note only.
+    note_only: bool = False
+
+
+class ControlEffect(BaseModel):
+    """What a treatment changes. The residual risk is computed from it with the rating tables."""
+
+    model_config = ConfigDict(frozen=True)
+
+    description: Annotated[str, Field(min_length=5)]
+    feasibility_factors: dict[str, str] | None = Field(
+        default=None, description="New (harder) values for the named feasibility factors."
+    )
+    impact: ImpactRatings | None = Field(
+        default=None, description="Impact axes after the control; axes left empty stay as rated."
+    )
+    assumed_levels_harder: int | None = Field(
+        default=None,
+        ge=1,
+        le=2,
+        description="A stated assumption that the control makes the attack this many feasibility "
+        "levels harder. Used by scripted runs only, together with assumption_id.",
+    )
+    assumption_id: str | None = None
+    scripted: bool = False
+
+    @model_validator(mode="after")
+    def _says_what_changes(self) -> ControlEffect:
+        if not (self.feasibility_factors or self.impact or self.assumed_levels_harder):
+            raise ValueError("a control effect must change at least one factor, axis or level")
+        if self.assumed_levels_harder and not self.assumption_id:
+            raise ValueError("an assumed effect needs an assumption_id")
+        return self
+
+
 class RiskInput(BaseModel):
     """What the expert (or the AI suggestion) supplies for one threat."""
 
@@ -85,12 +134,24 @@ class RiskInput(BaseModel):
         description="Direct expert rating; used when the five factors are not given.",
     )
     ai_suggested: bool = False
-    suggestion_source: Literal["llm", "rule", "expert"] | None = Field(
+    suggestion_source: Literal["llm", "rule", "rule+llm", "expert"] | None = Field(
         default=None,
-        description="Where the ratings came from: the model, the rule default or the expert. "
-        "ai_suggested stays True for both the model and the rule default.",
+        description="Where the ratings came from: the rule baseline with model adjustments "
+        "(rule+llm), the rule baseline alone (rule), the model alone (llm) or the expert. "
+        "ai_suggested stays True for all but the expert.",
     )
     suggestion_basis: str | None = None
+    baseline_impact: ImpactRatings | None = None
+    baseline_factors: FeasibilityFactors | None = None
+    baseline_rule_ids: list[str] = Field(default_factory=list)
+    rating_adjustments: list[RatingAdjustment] = Field(default_factory=list)
+    #: What the model thought about items that have no evidence in the record; never a rating.
+    model_view_note: str | None = None
+    #: Items the record has no field for (the model cannot change them): shown as data gaps.
+    data_gaps: list[str] = Field(default_factory=list)
+    rating_settings: dict[str, Any] | None = Field(
+        default=None, description="Model settings of the call (temperature, seed, prompt version)."
+    )
 
     @model_validator(mode="after")
     def _needs_feasibility(self) -> RiskInput:
@@ -123,13 +184,28 @@ class RiskAssessment(BaseModel):
     treatment_rationale: str | None = None
     residual_risk: RiskLevel | None = None
     residual_basis: str | None = None
+    residual_detail: dict[str, Any] | None = Field(
+        default=None, description="What the control changes and what the tables computed from it."
+    )
+    suggested_treatment: Treatment | None = None
+    suggested_treatment_rule: str | None = None
+    suggested_treatment_reason: str | None = None
+    treatment_hints: list[str] = Field(default_factory=list)
     ai_suggested: bool = False
-    suggestion_source: Literal["llm", "rule", "expert"] | None = Field(
+    suggestion_source: Literal["llm", "rule", "rule+llm", "expert"] | None = Field(
         default=None,
-        description="Where the ratings came from: the model, the rule default or the expert. "
-        "ai_suggested stays True for both the model and the rule default.",
+        description="Where the ratings came from: the rule baseline with model adjustments "
+        "(rule+llm), the rule baseline alone (rule), the model alone (llm) or the expert. "
+        "ai_suggested stays True for all but the expert.",
     )
     suggestion_basis: str | None = None
+    baseline_impact: ImpactRatings | None = None
+    baseline_factors: FeasibilityFactors | None = None
+    baseline_rule_ids: list[str] = Field(default_factory=list)
+    rating_adjustments: list[RatingAdjustment] = Field(default_factory=list)
+    model_view_note: str | None = None
+    data_gaps: list[str] = Field(default_factory=list)
+    rating_settings: dict[str, Any] | None = None
     evidence_confidence: float | None = Field(
         default=None, description="Evidence-match strength of the threat this risk rests on."
     )
@@ -161,8 +237,15 @@ class TreatmentDecision(BaseModel):
 
     treatment: Treatment
     rationale: Annotated[str, Field(min_length=5)]
-    residual_risk: RiskLevel
+    residual_risk: RiskLevel | None = Field(
+        default=None,
+        description="Optional. If given it must equal the computed residual risk; it is never "
+        "taken on trust.",
+    )
     residual_reason: str | None = None
+    control_effect: ControlEffect | None = Field(
+        default=None, description="What the control changes; Reduce and Share need it."
+    )
     approver: Annotated[str, Field(min_length=1)]
     adjusted_risk: RiskLevel | None = Field(
         default=None, description="Expert override of the computed risk (needs a reason)."
@@ -176,7 +259,10 @@ class TreatmentDecision(BaseModel):
         return self
 
     @model_validator(mode="after")
-    def _reduce_needs_reason(self) -> TreatmentDecision:
-        if self.treatment in (Treatment.REDUCE, Treatment.SHARE) and not self.residual_reason:
-            raise ValueError("Reduce and Share need a residual_reason (why this risk remains)")
+    def _reduce_needs_effect(self) -> TreatmentDecision:
+        if self.treatment in (Treatment.REDUCE, Treatment.SHARE) and self.control_effect is None:
+            raise ValueError(
+                "Reduce and Share need a control_effect (what the control changes); the residual "
+                "risk is computed from it, so without it the residual risk is not yet rated"
+            )
         return self
