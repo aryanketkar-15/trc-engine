@@ -29,3 +29,30 @@ def kb_fingerprint() -> str | None:
     if row is None or not row[0]:
         return None
     return f"kb-{row[0]}-{str(row[1])[:12]}"
+
+
+@lru_cache(maxsize=1)
+def standards_fingerprint() -> str | None:
+    """Same idea for the standards passages the Compliance Agent quotes (count and text hash).
+
+    ``kb_fingerprint`` covers the threat patterns only; the standards passages live in their own
+    table and would otherwise have no version. None when the table or the database is not there.
+    """
+    try:
+        with get_db_connection() as conn, conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT count(*),
+                       md5(coalesce(string_agg(
+                           md5(standard || '|' || doc || '|' || locator || '|' || text), ''
+                           ORDER BY doc, locator), ''))
+                FROM standards_chunks;
+                """
+            )
+            row = cur.fetchone()
+    except Exception as exc:  # a missing version must never stop an analysis
+        logger.warning("could not fingerprint the standards passages: %s", exc)
+        return None
+    if row is None or not row[0]:
+        return None
+    return f"standards-{row[0]}-{str(row[1])[:12]}"

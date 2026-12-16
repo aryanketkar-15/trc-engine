@@ -75,6 +75,7 @@ def main() -> int:
         combined.write_text(result.project.model_dump_json(indent=2), encoding="utf-8")
         print(f"All use cases together -> {combined}")
     report = {
+        "session_id": bundle.get("session_id"),
         "provenance": result.provenance,
         "assets": result.asset_details,
         "notes": result.notes,

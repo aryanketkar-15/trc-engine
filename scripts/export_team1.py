@@ -13,11 +13,15 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parent.parent
+_DEFAULT_SCRS = (
+    Path(os.environ.get("TRC_DEMO_OUTPUT_DIR") or _ROOT / "demo_output") / "SCRS_demo.json"
+)
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
@@ -48,7 +52,7 @@ def upstream_versions(report_path: str | None, use_case_id: str) -> dict[str, in
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--scrs", default=str(_ROOT / "demo_output" / "SCRS_demo.json"))
+    parser.add_argument("--scrs", default=str(_DEFAULT_SCRS))
     parser.add_argument("--use-case", help="one use case, e.g. UC-01 (default: all)")
     parser.add_argument("--project-id")
     parser.add_argument("--session-id", help="Team 1's session id, copied into the files")

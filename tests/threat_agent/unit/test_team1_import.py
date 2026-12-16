@@ -577,6 +577,7 @@ class TestHttpApi:
         result = build_inputs(fetched)
         assert result.inputs[0].assets[0].dfd_context.interfaces == ["TLS-MQTT"]
         assert result.provenance[0]["assets_approved_by"] == "Dr. Shinde"
+        assert result.provenance[0]["session_id"] == "S-1"
 
     def test_a_wrong_token_and_an_unknown_session_and_no_server(self, api: str) -> None:
         with pytest.raises(Team1ImportError, match="refused"):
@@ -619,6 +620,8 @@ class TestCommandLine:
         assert (out / "CSDL-100_UC-01.json").exists() and (out / "CSDL-100_project.json").exists()
         report = json.loads((out / "import_report.json").read_text(encoding="utf-8"))
         assert report["provenance"][0]["assets_approved_by"] == "Dr. Shinde"
+        assert report["session_id"] == "S-1"
+        assert {p["session_id"] for p in report["provenance"]} == {"S-1"}
         single = json.loads((out / "CSDL-100_UC-01.json").read_text(encoding="utf-8"))
         assert single["use_case_id"] == "UC-01" and len(single["assets"]) == 2
 
@@ -638,3 +641,15 @@ class TestCommandLine:
         (tmp_path / "bad.json").write_text("{not json", encoding="utf-8")
         with pytest.raises(Team1ImportError, match="Cannot read"):
             load_bundle(tmp_path / "bad.json")
+
+
+class TestSessionIdInProvenance:
+    def test_every_provenance_entry_names_the_team_1_session(self) -> None:
+        result = build_inputs(bundle())
+        assert [p["session_id"] for p in result.provenance] == ["S-1"] * len(result.provenance)
+
+    def test_a_bundle_without_a_session_id_gives_none_not_an_invented_value(self) -> None:
+        data = bundle()
+        del data["session_id"]
+        result = build_inputs(data)
+        assert result.provenance[0]["session_id"] is None

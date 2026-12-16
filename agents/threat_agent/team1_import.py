@@ -530,6 +530,7 @@ def build_inputs(
         )
         result.provenance.append(
             {
+                "session_id": session_id,
                 "use_case_id": use_case_id,
                 "assets": assets_src.label(),
                 "assets_approved_by": assets_src.approved_by,

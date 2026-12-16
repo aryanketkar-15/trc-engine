@@ -29,6 +29,11 @@ dev = [
     "ruff==0.4.10",
     "openpyxl>=3.1",
 ]
+# Team 2 session database (Team 1 schema). Optional: without it the agents run stand-alone.
+session-db = [
+    "sqlalchemy==2.0.31",
+    "psycopg2-binary==2.9.9",
+]
 
 [tool.setuptools.packages.find]
 where = ["."]
