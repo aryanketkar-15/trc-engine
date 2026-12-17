@@ -134,6 +134,8 @@ SELECT seq, artefact_type, detail_json->>'usecase_id' AS usecase, detail_json->>
 FROM audit_log WHERE detail_json->>'level' = 'artefact' ORDER BY seq;
 ```
 
+**Model-call keys in the saved entries.** In this dump the `agent_output` entries carry `llm_calls` (answered calls; retries are not counted) and `llm_seconds`. They carry no `redactions` and no `llm_attempts` key: none of the 285 entries of Team 2 and none of the 9 `provenance` blocks has either of them. Where Team 2's agent classes reported their own summary (`audit_meta()`) before the fix, `redactions` meant personal data still found in the prompt the model saw (a non-zero value means something got through) and `llm_attempts` counted answered calls. Runs after the fix use Team 1's meanings: `llm_attempts` is every try the client made, retries included; `redactions` is the total number of items the engines masked before the prompt was sent (a total, no per-label counts); and the new key `personal_data_left_in_prompt` holds what `redactions` used to hold. The Compliance Agent calls no model in this run, so it has no redactions.
+
 To check the chain, run `scripts/verify_session_db.py` (above) or call Team 1's `verify_audit_chain(db, session_id)`.
 
 ## (d) How Team 2's rows relate to Team 1's rows, and how Team 3 should read them
@@ -156,6 +158,23 @@ GROUP BY 1 ORDER BY 1;
 ```
 
 For Team 3: read only items whose own status is approved, inside rows whose `approval_status` column is `approved`. Take security requirements from threats whose treatment is `Reduce` (all 85 in this run). Please also read the limits in sections (g) and (h) before turning any value into a requirement.
+
+### Reading rules agreed with Team 1
+
+1. **Sign off only when every item is decided.** A row is signed off once per use case, after each of its threats, risks or resistance records has been approved or rejected. A row that still has an undecided item is not signed off.
+2. **A change after sign-off makes a new version.** A signed-off row is never edited. The change is saved as a new version of the row, linked to its parent, so the earlier version stays readable.
+3. **Read only rows whose `approval_status` column is `approved`, and inside them only the items that are approved.** The column is the truth for approval; `content_json` carries no copy of it.
+
+### Team 1's answers (resolved)
+
+- **One approval per use case:** accepted by Team 1.
+- **Adapter:** a thin adapter is enough. Team 1 writes `run_threat`, `run_risk` and `run_compliance`, and Team 2's three agent classes are used as they are.
+- **Steps 10 to 15:** Team 1 sets them. Team 2 does not move `usecase_tracks.current_step`.
+- **H1** (approving the asset step marks the whole session `completed`): Team 1 will fix it. The saved session in this dump still shows `completed` at step 8, because the audit log is append-only and the earlier entry cannot be changed.
+- **Approval status:** the table column is the truth for approval. This settles the difference in Team 1's asset rows, where `content_json` still says `pending` and the column says `approved`.
+- **Damage severity:** it will be at `content_json.assets[].damage_scenarios[]`, one entry per axis. The Risk Agent uses the highest severity per axis; when it is empty the Risk Agent keeps its default. In this dump it is empty on all 55 assets, so no number in this database depends on it.
+- **Attacker time, skill and knowledge:** they are rated per threat at the Risk gate. In this dump they stay at their neutral baseline value (section g).
+- **Expert rating sheet:** planned after this submission.
 
 ## (e) How approvals are stored
 
@@ -201,12 +220,12 @@ All numbers below are from this one run (total 475 seconds). Nothing here has be
 
 For Team 1:
 
-1. **No damage severity and no attacker time, skill or knowledge in Team 1's records.** Because of this, impact and three feasibility factors cannot vary. Please decide whether Team 1's elicitation can ask for them.
-2. **Proposed fix:** an expert rating sheet for the 9 distinct damage scenarios, with the severity per impact axis. Every rating on it must be labelled as an expert decision, with the name of the expert and the date.
+1. **No damage severity and no attacker time, skill or knowledge in Team 1's records.** Because of this, impact and three feasibility factors cannot vary. Answered by Team 1: damage severity will be read from `content_json.assets[].damage_scenarios[]` when it is filled, and attacker time, skill and knowledge are rated per threat at the Risk gate (see section d).
+2. **Proposed fix:** an expert rating sheet for the 9 distinct damage scenarios, with the severity per impact axis. Every rating on it must be labelled as an expert decision, with the name of the expert and the date. Team 1 plans this sheet after this submission (see section d).
 3. **Coverage gaps (87):** please look at the list and tell us which pairs matter, and whether Team 1's knowledge base can supply patterns for availability and confidentiality, which are the weakest (39 and 20 pairs).
-4. **One approval per use case, and who owns steps 10 to 15.** Team 2 writes one row per use case and one sign-off per row. It has not changed Team 1's step table, the gates, or who moves `usecase_tracks.current_step`. In this dump the tracks stay at step 8 (complete) and the session status is `completed`, because Team 1 set them. Neither Team 1 nor Team 2 has decided who moves steps 10 to 15.
-5. **Asset status mismatch in Team 1's rows.** In `asset_artefacts`, `content_json` still says `approval_status: pending` while the table column says `approved`. Please read the column. This is why Team 2 does not copy the status into `content_json`.
-6. **The H1 trap** (hazard H1 in Team 1's integration guide): approving the asset step marks the whole session `completed`. A reader who sees `completed` in this database must not conclude that Threat, Risk and Compliance are done. Look at the three Team 2 tables instead.
+4. **One approval per use case, and who owns steps 10 to 15.** Team 2 writes one row per use case and one sign-off per row. It has not changed Team 1's step table, the gates, or who moves `usecase_tracks.current_step`. In this dump the tracks stay at step 8 (complete) and the session status is `completed`, because Team 1 set them. Resolved with Team 1: one approval per use case is accepted and Team 1 sets steps 10 to 15 (see section d).
+5. **Asset status mismatch in Team 1's rows.** In `asset_artefacts`, `content_json` still says `approval_status: pending` while the table column says `approved`. Resolved with Team 1: the column is the truth for approval (see section d). This is why Team 2 does not copy the status into `content_json`.
+6. **The H1 trap** (hazard H1 in Team 1's integration guide): approving the asset step marks the whole session `completed`. A reader who sees `completed` in this database must not conclude that Threat, Risk and Compliance are done. Look at the three Team 2 tables instead. Team 1 will fix this (see section d); the saved session still shows `completed` because the audit log is append-only.
 
 For the mentor:
 
