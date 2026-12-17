@@ -45,6 +45,7 @@ def record_call(
     error: str | None = None,
     temperature: float | None = None,
     seed: int | None = None,
+    attempts: int = 1,
 ) -> None:
     details = {
         "run_id": run_id,
@@ -57,6 +58,7 @@ def record_call(
         "error": error,
         "temperature": temperature,
         "seed": seed,
+        "attempts": attempts,
     }
     for listener in list(_listeners):
         try:
@@ -78,6 +80,7 @@ def record_call(
         "error": error,
         "temperature": temperature,
         "seed": seed,
+        "attempts": attempts,
     }
     try:
         target = Path(path)

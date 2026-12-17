@@ -220,6 +220,7 @@ def chat_completion(
                 latency_ms=int((time.perf_counter() - started) * 1000),
                 temperature=temperature,
                 seed=seed,
+                attempts=attempt,  # every try so far, retries included (the last one answered)
             )
 
             log_step(

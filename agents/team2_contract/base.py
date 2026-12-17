@@ -34,6 +34,7 @@ class CallRecord:
     prompt_chars: int
     response_chars: int
     seconds: float
+    attempts: int  # tries the client made for this call, retries included
     redactions: int
     failed: bool
 
@@ -78,6 +79,7 @@ class Team2Agent:
             prompt_chars=len(redacted_system) + len(redacted_user),
             response_chars=len(details.get("response") or ""),
             seconds=round(float(details.get("latency_ms") or 0) / 1000, 3),
+            attempts=max(int(details.get("attempts") or 1), 1),
             redactions=n_system + n_user,
             failed=bool(details.get("error")),
         )
@@ -108,9 +110,8 @@ class Team2Agent:
             {
                 "llm_provider": provider_label(getattr(get_settings(), "OPENAI_BASE_URL", None)),
                 "llm_model": calls[0].model,
-                # Our client retries inside one call and does not report how many tries it took,
-                # so this counts the calls that were answered.
-                "llm_attempts": len(calls),
+                # Every try the client made, retries included (Team 1 sums its attempts the same way).
+                "llm_attempts": sum(c.attempts for c in calls),
                 "llm_seconds": round(sum(c.seconds for c in calls), 2),
                 "redactions": {"personal_data_items": sum(c.redactions for c in calls)},
                 "prompts": [
