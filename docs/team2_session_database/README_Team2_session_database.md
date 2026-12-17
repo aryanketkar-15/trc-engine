@@ -1,17 +1,19 @@
 # Team 2 session database: Threat, Risk and Compliance results in Team 1's tables
 
-This file is for Team 1, Team 3 and the mentor. It explains one PostgreSQL dump, `Option_B_team2_session_database.dump`, how to restore it, how to read it, and, just as important, what it does not prove. Please read section (g) and section (h) before using any number from this database.
+This file is for Team 1, Team 3 and the mentor. It explains one PostgreSQL dump, `Option_B_team2_session_database.dump`, how to restore it, how to read it, and, just as important, what it does not prove. Please read the correction note at the start of section (a), and sections (g) and (h), before using any number from this database.
 
 ---
 
 ## (a) What this database is
 
+**Correction note: take the latest approved version of each compliance row.** The first version (version 1) of the compliance rows had 12 of its 85 items with a wrong value because of a bug in how the Compliance stage looked up an asset. Asset ids such as `AS-1` repeat in every use case, and the stage kept one asset per id for the whole project, so these items were rated with the `AS-1`, `AS-2` or `AS-3` of another use case. In 10 items `authenticity_required` was false although the approved asset table of the item's own use case says authenticity is required (UC-01 T1, T2, T3, T4, T5 and UC-02 T1, T2, T3, T4, T5). In 6 items `asset_criticality` was wrong (UC-01 T30: High, correct Medium; UC-02 T2, T3, T4, T5: High, correct Medium; UC-02 T26: Medium, correct High). Four items of UC-02 (T2, T3, T4, T5) had both wrong. The attacker class (Moderate on all 85) and the rule ids did not change, and the threat and risk rows were not affected (the saved risk records were checked against the correct lookup and match on all 85). The bug is fixed and version 2 of the UC-01 and UC-02 compliance rows holds the corrected items. Version 1 is kept on purpose, with its audit entries, so that the correction can be read: the earlier row is never edited. UC-03 had no wrong item, so its compliance row has only version 1. **Readers: use the latest approved version of each row** (the query in section (c) does this). Use of the version 1 values of those 12 items is not recommended.
+
 - It is Team 1's own database schema (18 tables, Alembic head `9f3c1d04b7a2`) holding **one session**: `4a3ef5b1-43f2-4815-b3bc-f62791c8f695`, the smart door lock product with 3 use cases (UC-01, UC-02, UC-03) and 55 assets (21, 15 and 19).
-- Team 1's rows are exactly as Team 1 gave them. Team 2 added rows only in three tables: `threat_artefacts`, `risk_artefacts` and `compliance_artefacts` (3 rows each, one per use case, all at version 1), and 285 entries in `audit_log`, which continue Team 1's hash chain (Team 1 wrote entries 1 to 100, Team 2 wrote 101 to 385).
+- Team 1's rows are exactly as Team 1 gave them. Team 2 added rows only in three tables: `threat_artefacts`, `risk_artefacts` and `compliance_artefacts` (3 rows each in the threat and risk tables, one per use case, all at version 1; 5 rows in the compliance table: UC-01 and UC-02 at versions 1 and 2, UC-03 at version 1), and 301 entries in `audit_log`, which continue Team 1's hash chain (Team 1 wrote entries 1 to 100, Team 2 wrote 101 to 401).
 - Team 2's results were produced by the Threat, Risk and Compliance agents of Team 2 on a local model (Ollama, `llama3.1:8b`) and saved by `scripts/save_to_session_db.py`.
 - **Every approval in this database was made by a script** (see section e). Nobody reviewed these results as a human expert.
 
-Dump details: PostgreSQL custom format (`pg_dump -Fc --no-owner --no-acl`), 1,477,110 bytes, SHA-256 `e9fe78f4565818079c4bd2fd92e8df03d35d8012f765982fd1609eddaecd2e62`.
+Dump details: PostgreSQL custom format (`pg_dump -Fc --no-owner --no-acl`), 1,487,553 bytes, SHA-256 `75f39def7daa9b776e62b8ed7b40323da1bd068d019efe1e07b9d8409ea672f5`. This replaces the earlier dump of 1,477,110 bytes (SHA-256 `e9fe78f4565818079c4bd2fd92e8df03d35d8012f765982fd1609eddaecd2e62`), which holds version 1 of the compliance rows only; please discard that one.
 
 ## (b) How to restore it
 
@@ -39,7 +41,7 @@ $env:SESSION_DATABASE_URL = "postgresql+psycopg2://<your_user>:<your_password>@l
 python scripts/verify_session_db.py
 ```
 
-It must end with `ALL CLEAN`. It checks: 18 tables, Alembic head, the audit trigger, 3 rows at version 1 in each Team 2 table, the audit chain over 385 entries (with Team 1's own `verify_audit_chain`), and four checksums over Team 1's rows:
+It must end with `ALL CLEAN`. It checks: 18 tables, Alembic head, the audit trigger, 3 rows at version 1 in the threat and risk tables, 5 rows in the compliance table (versions 1 and 2, the latest approved version of each use case), the audit chain over 401 entries (with Team 1's own `verify_audit_chain`), and four checksums over Team 1's rows:
 
 | Team 1 rows | Value |
 |---|---|
@@ -52,7 +54,7 @@ It must end with `ALL CLEAN`. It checks: 18 tables, Alembic head, the audit trig
 
 ## (c) Table by table: what Team 2 writes, and how to read it
 
-Each of the three tables has Team 1's usual columns: `id`, `session_id`, `usecase_id`, `content_json`, `version`, `parent_version_id`, `diff_from_parent`, `approval_status`, `approved_by`, `approved_at`, `rejected_*`, `confidence`, `needs_review`, and one count column (`total_threats`, or `total_risks` and `high_risks`). **The row's own columns are the truth for approval.** `content_json` carries one list of items, and each item carries its own decision.
+Each of the three tables has Team 1's usual columns: `id`, `session_id`, `usecase_id`, `content_json`, `version`, `parent_version_id`, `diff_from_parent`, `approval_status`, `approved_by`, `approved_at`, `rejected_*`, `confidence`, `needs_review`, and one count column (`total_threats`, or `total_risks` and `high_risks`). **The row's own columns are the truth for approval and for the version:** `version` and `parent_version_id` inside `content_json` are not updated when a row gets a new version (they stay 1 and null in version 2 of the compliance rows), so read them from the row's columns. `content_json` carries one list of items, and each item carries its own decision.
 
 Item numbers (`T1`, `T2` and so on) are per use case and never change. The long id `THR-PATH-…` (field `team2_tid`) is the id inside Team 2's own JSON state file.
 
@@ -106,23 +108,48 @@ GROUP BY 1, 2, 3, 4 ORDER BY 5 DESC;
 
 ### Compliance: `compliance_artefacts.content_json`
 
-Top-level keys include `mappings`, `rules_version` (`v3`), `standards_snapshot_version` and `provenance`. Each item has `attacker_class`, `suggested_attacker_class`, `rule_id`, `required_resistance`, `jil_attack_potential`, `assurance_component`, `sesip_level`, `cc_eal`, `asset_criticality`, `authenticity_required`, `justification` (a sentence built from the rule, followed by a verbatim passage of the standard), `standards_quote` (document, locator, table row and sentence, word for word), `confirmed_by`, `status`. There is no model-written text in this table in this run.
+This table has **two versions** for UC-01 and UC-02 (see the correction note in section (a)): always read the latest approved version of each use case. Top-level keys include `mappings`, `rules_version` (`v3`), `standards_snapshot_version` and `provenance`. Each item has `attacker_class`, `suggested_attacker_class`, `rule_id`, `required_resistance`, `jil_attack_potential`, `assurance_component`, `sesip_level`, `cc_eal`, `asset_criticality`, `authenticity_required`, `justification` (a sentence built from the rule, followed by a verbatim passage of the standard), `standards_quote` (document, locator, table row and sentence, word for word), `confirmed_by`, `status`. There is no model-written text in this table in this run.
 
 ```sql
--- attacker class and required level per threat of UC-02
+-- the versions of the compliance rows (UC-01 and UC-02 have versions 1 and 2)
+SELECT usecase_id, version, approval_status, approved_by, parent_version_id IS NOT NULL AS has_parent
+FROM compliance_artefacts ORDER BY usecase_id, version;
+
+-- the latest approved version of each use case: use this in place of the table in the queries below
+-- (SELECT DISTINCT ON (usecase_id) * FROM compliance_artefacts
+--  WHERE approval_status = 'approved' ORDER BY usecase_id, version DESC)
+
+-- attacker class and required level per threat of UC-02 (latest approved version)
 SELECT m->>'threat_id' AS threat, m->>'attacker_class' AS class, m->>'rule_id' AS rule,
        m->>'assurance_component' AS component, m->>'sesip_level' AS sesip, m->>'cc_eal' AS eal
-FROM compliance_artefacts a, jsonb_array_elements(a.content_json->'mappings') m
+FROM (SELECT DISTINCT ON (usecase_id) * FROM compliance_artefacts
+      WHERE approval_status = 'approved' ORDER BY usecase_id, version DESC) a,
+     jsonb_array_elements(a.content_json->'mappings') m
 WHERE a.usecase_id = 'UC-02' ORDER BY (substr(m->>'threat_id', 2))::int LIMIT 5;
 
--- the passage of the standard that each record quotes
+-- the passage of the standard that each record quotes (latest approved version)
 SELECT m->'standards_quote'->>'doc' AS doc, m->'standards_quote'->>'locator' AS locator, count(*)
-FROM compliance_artefacts a, jsonb_array_elements(a.content_json->'mappings') m GROUP BY 1, 2;
+FROM (SELECT DISTINCT ON (usecase_id) * FROM compliance_artefacts
+      WHERE approval_status = 'approved' ORDER BY usecase_id, version DESC) a,
+     jsonb_array_elements(a.content_json->'mappings') m GROUP BY 1, 2;
+
+-- the 12 items that version 2 corrected: what version 1 had and what version 2 has
+SELECT v1.usecase_id, m1->>'threat_id' AS threat, m1->>'asset_id' AS asset,
+       m1->>'asset_criticality' AS criticality_v1, m2->>'asset_criticality' AS criticality_v2,
+       m1->>'authenticity_required' AS authenticity_v1, m2->>'authenticity_required' AS authenticity_v2
+FROM compliance_artefacts v1
+JOIN compliance_artefacts v2 ON v2.usecase_id = v1.usecase_id AND v1.version = 1 AND v2.version = 2,
+     jsonb_array_elements(v1.content_json->'mappings') m1,
+     jsonb_array_elements(v2.content_json->'mappings') m2
+WHERE m1->>'threat_id' = m2->>'threat_id'
+  AND (m1->>'asset_criticality', m1->>'authenticity_required')
+      IS DISTINCT FROM (m2->>'asset_criticality', m2->>'authenticity_required')
+ORDER BY 1, (substr(m1->>'threat_id', 2))::int;
 ```
 
 ### The audit log
 
-`audit_log` is Team 1's append-only, hash-chained table. Each entry has `seq`, `prev_hash`, `entry_hash`, `event_type`, `artefact_type`, `actor`, and `detail_json`. An update trigger (`audit_log_immutable`) refuses changes. Entries 1 to 100 are Team 1's. Entries 101 to 385 are Team 2's: `agent_started` and `agent_output` (once per artefact), `human_approval` and `human_rejection` (one per decision on one item) and `human_approval` with `detail_json.level = 'artefact'` (the sign-off of one row).
+`audit_log` is Team 1's append-only, hash-chained table. Each entry has `seq`, `prev_hash`, `entry_hash`, `event_type`, `artefact_type`, `actor`, and `detail_json`. An update trigger (`audit_log_immutable`) refuses changes. Entries 1 to 100 are Team 1's. Entries 101 to 401 are Team 2's: `agent_started` and `agent_output` (once per artefact), `human_approval` and `human_rejection` (one per decision on one item), `human_approval` with `detail_json.level = 'artefact'` (the sign-off of one row) and, entries 386 to 401, the corrected compliance rows of UC-01 and UC-02: one `artefact_versioned` entry per row (386 and 394), six `human_approval` entries for the changed items of the row, and the sign-off of the new version (393 and 401). The six items per row are the changed items only; the other items are unchanged and keep their version 1 approvals.
 
 ```sql
 -- Team 2's entries by event
@@ -134,14 +161,14 @@ SELECT seq, artefact_type, detail_json->>'usecase_id' AS usecase, detail_json->>
 FROM audit_log WHERE detail_json->>'level' = 'artefact' ORDER BY seq;
 ```
 
-**Model-call keys in the saved entries.** In this dump the `agent_output` entries carry `llm_calls` (answered calls; retries are not counted) and `llm_seconds`. They carry no `redactions` and no `llm_attempts` key: none of the 285 entries of Team 2 and none of the 9 `provenance` blocks has either of them. Where Team 2's agent classes reported their own summary (`audit_meta()`) before the fix, `redactions` meant personal data still found in the prompt the model saw (a non-zero value means something got through) and `llm_attempts` counted answered calls. Runs after the fix use Team 1's meanings: `llm_attempts` is every try the client made, retries included; `redactions` is the total number of items the engines masked before the prompt was sent (a total, no per-label counts); and the new key `personal_data_left_in_prompt` holds what `redactions` used to hold. The Compliance Agent calls no model in this run, so it has no redactions.
+**Model-call keys in the saved entries.** In this dump the `agent_output` entries carry `llm_calls` (answered calls; retries are not counted) and `llm_seconds`. They carry no `redactions` and no `llm_attempts` key: none of the 301 entries of Team 2 and none of the 9 `provenance` blocks has either of them. Where Team 2's agent classes reported their own summary (`audit_meta()`) before the fix, `redactions` meant personal data still found in the prompt the model saw (a non-zero value means something got through) and `llm_attempts` counted answered calls. Runs after the fix use Team 1's meanings: `llm_attempts` is every try the client made, retries included; `redactions` is the total number of items the engines masked before the prompt was sent (a total, no per-label counts); and the new key `personal_data_left_in_prompt` holds what `redactions` used to hold. The Compliance Agent calls no model in this run, so it has no redactions.
 
 To check the chain, run `scripts/verify_session_db.py` (above) or call Team 1's `verify_audit_chain(db, session_id)`.
 
 ## (d) How Team 2's rows relate to Team 1's rows, and how Team 3 should read them
 
 - **Session:** every Team 2 row has the same `session_id` as Team 1's `tara_sessions` row.
-- **Use case:** `usecase_id` is the key. Each use case has one Team 1 asset row (`asset_artefacts`) and one row each of Team 2's three tables.
+- **Use case:** `usecase_id` is the key. Each use case has one Team 1 asset row (`asset_artefacts`) and one current row in each of Team 2's three tables (the compliance table also keeps version 1 of UC-01 and UC-02).
 - **Asset ids repeat across use cases.** `AS-1` exists in UC-01, UC-02 and UC-03 and means three different assets. Always join on the pair (`usecase_id`, asset id). A threat points to its asset in `asset_ids`, and the id is found in `asset_artefacts.content_json->'assets'` under the key `id`.
 - **Threat, risk and compliance of the same threat share the item number:** `T4` in the threat list, `threat_id = 'T4'` in the risk list and in the compliance list, within the same use case.
 
@@ -162,8 +189,9 @@ For Team 3: read only items whose own status is approved, inside rows whose `app
 ### Reading rules agreed with Team 1
 
 1. **Sign off only when every item is decided.** A row is signed off once per use case, after each of its threats, risks or resistance records has been approved or rejected. A row that still has an undecided item is not signed off.
-2. **A change after sign-off makes a new version.** A signed-off row is never edited. The change is saved as a new version of the row, linked to its parent, so the earlier version stays readable.
+2. **A change after sign-off makes a new version.** A signed-off row is never edited. The change is saved as a new version of the row, linked to its parent, so the earlier version stays readable. This has happened once in this database: the compliance rows of UC-01 and UC-02 (section (a)).
 3. **Read only rows whose `approval_status` column is `approved`, and inside them only the items that are approved.** The column is the truth for approval; `content_json` carries no copy of it.
+4. **Take the latest approved version of each row.** An older version is history, not a second opinion.
 
 ### Team 1's answers (resolved)
 
@@ -178,10 +206,10 @@ For Team 3: read only items whose own status is approved, inside rows whose `app
 
 ## (e) How approvals are stored
 
-- **Per item:** each threat, risk and compliance item carries its own decision inside `content_json` (`item_status` or `status`, who, when, reason) and one `human_approval` or `human_rejection` entry in `audit_log`. This run has 255 item approvals (85 threats, 85 risks, 85 compliance records) and 3 item rejections (threats rejected by the script).
-- **Per row:** one sign-off per use case and per table (9 in total), written as a `human_approval` entry with `detail_json.level = 'artefact'`. The row is not edited after the sign-off. A later change makes a new version.
+- **Per item:** each threat, risk and compliance item carries its own decision inside `content_json` (`item_status` or `status`, who, when, reason) and one `human_approval` or `human_rejection` entry in `audit_log`. This run has 267 item approvals (85 threats, 85 risks, 85 compliance records of version 1 and 12 corrected compliance records of version 2) and 3 item rejections (threats rejected by the script).
+- **Per row:** one sign-off per use case and per table and version (11 in total: 9 for version 1 and 2 for the compliance rows of version 2), written as a `human_approval` entry with `detail_json.level = 'artefact'`. The row is not edited after the sign-off. A later change makes a new version.
 - `content_json` holds no copy of the row's approval status. The row's columns (`approval_status`, `approved_by`, `approved_at`, `needs_review`) are the truth.
-- **Every approval and rejection in this dump is scripted.** The run used `--auto`, the audit entries are marked `"scripted": true`, and the name `Chetan` was typed on the command line as a signature. It was not checked (`identity_checked: false`). **Please never describe these results as reviewed by a human expert.** The 264 approvals (255 item and 9 row sign-offs) and the 3 rejections say only that the script ran.
+- **Every approval and rejection in this dump is scripted.** The run used `--auto`, the audit entries are marked `"scripted": true`, and the name `Chetan` was typed on the command line as a signature. It was not checked (`identity_checked: false`). **Please never describe these results as reviewed by a human expert.** The 278 approvals (267 item and 11 row sign-offs) and the 3 rejections say only that the script ran.
 
 ## (f) The knowledge base
 
@@ -191,7 +219,7 @@ Team 2's own knowledge base, the pgvector database used by the Threat and Compli
 
 ## (g) Honest numbers of this run, and the limits
 
-All numbers below are from this one run (total 475 seconds). Nothing here has been tuned to look better.
+All numbers below are from this one run (total 475 seconds); the corrected compliance rows (version 2) were recomputed afterwards from the saved risks, without a model call. Nothing here has been tuned to look better. Compliance numbers are those of the latest approved version.
 
 **Threats.** 85 threats on 53 of the 55 assets (23 assets have 1 threat, 28 have 2, 2 have 3; 2 assets have none). STRIDE: Tampering 45, Spoofing 34, Information Disclosure 4, Denial of Service 2. Sources: ATT&CK 35, CAPEC 33, CWE 11, STRIDE table 6. **87 coverage gaps**: required asset and property pairs for which no retrieved pattern matched the property (availability 39, confidentiality 20, authenticity 18, integrity 10; UC-01 35, UC-02 20, UC-03 32). They are listed in `coverage_gaps`; no threat was generated for them. This is a gap in coverage, not a finding that those assets are safe.
 
@@ -203,7 +231,7 @@ All numbers below are from this one run (total 475 seconds). Nothing here has be
 
 **Treatment and residual risk.** Treatment is Reduce on all 85, from rule TR-4 (the risk is above Low). No record is Retain, Share or Avoid. **Residual risk is computed under assumption AUTO-R1** in this scripted run: the control is assumed to make the attack one feasibility level harder, with impact unchanged. This is an assumption, not an expert finding. Under it, 61 records stay High, 24 become or stay Medium. The assumption is written on every record (`residual_detail`, `scripted: true`).
 
-**Attacker class (Compliance).** Moderate on all 85 (rule CR-1 on 70; CR-2 raised by CR-4 on 15; CR-5 decided nothing). Asset criticality (rules v3, from confidentiality, integrity and availability): High 15, Medium 70. Authenticity is kept as a separate flag and is required on 73 of 85. All 85 records quote the standard word for word (CEM:2022 R1, p. 464.1), and the sentence built from the rule has no unsupported claim (0 of 85, checked by `agents/compliance_agent/claims.py`). The required level is a requirement. Nothing has been tested against it.
+**Attacker class (Compliance).** Moderate on all 85 (rule CR-1 on 70; CR-2 raised by CR-4 on 15; CR-5 decided nothing). Asset criticality (rules v3, from confidentiality, integrity and availability): High 11, Medium 74 (version 1 had High 15, Medium 70). Authenticity is kept as a separate flag and is required on 83 of 85 (version 1 had 73 of 85); the 2 that are not required are assets whose approved record does not ask for authenticity. All 85 records quote the standard word for word (CEM:2022 R1, p. 464.1), and the sentence built from the rule has no unsupported claim (0 of 85, checked by `agents/compliance_agent/claims.py`). The required level is a requirement. Nothing has been tested against it.
 
 **Stability.** The same 72 threats were rated 3 times. The same feasibility level came out in 71 of 72, the same risk in 72, the same overall impact in 72, the same factors in 71. One record changed its window between two runs although temperature 0 and a fixed seed were used, so the model is not fully deterministic.
 
