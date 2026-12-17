@@ -22,7 +22,8 @@ from agents.team2_contract.base import CallRecord, Team2Agent
 AGENTS = [(ThreatAgent, "threat"), (RiskAgent, "risk"), (ComplianceAgent, "compliance")]
 BASE_KEYS = {"agent", "prompt_template_version", "llm_calls"}
 CALL_KEYS = {
-    "llm_provider", "llm_model", "llm_attempts", "llm_seconds", "redactions", "prompts",
+    "llm_provider", "llm_model", "llm_attempts", "llm_seconds", "redactions",
+    "personal_data_left_in_prompt", "prompts",
 }
 
 
@@ -30,7 +31,7 @@ def _record(**over: Any) -> CallRecord:
     base: dict[str, Any] = {
         "purpose": "p-v1", "prompt_version": "p-v1", "model": "m", "sha256": "a" * 64,
         "prompt_chars": 10, "response_chars": 5, "seconds": 1.5, "attempts": 1, "redactions": 0,
-        "failed": False,
+        "personal_data_left": 0, "failed": False,
     }
     return CallRecord(**(base | over))
 
@@ -76,7 +77,8 @@ class TestEveryAgentCarriesTheMembers:
         assert isinstance(meta["llm_provider"], str) and isinstance(meta["llm_model"], str)
         assert isinstance(meta["llm_attempts"], int) and meta["llm_attempts"] == 4
         assert isinstance(meta["llm_seconds"], float)
-        assert meta["redactions"] == {"personal_data_items": 2}
+        assert isinstance(meta["redactions"], int) and meta["redactions"] == 2
+        assert isinstance(meta["personal_data_left_in_prompt"], int)
         for prompt in meta["prompts"]:
             assert {"purpose", "sha256", "prompt_chars", "response_chars"} <= set(prompt)
 

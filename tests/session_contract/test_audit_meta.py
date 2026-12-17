@@ -1,6 +1,9 @@
-"""What ``audit_meta()`` reports about attempts, with Team 1's meaning of the key.
+"""What ``audit_meta()`` reports about attempts and redactions, with Team 1's meaning of each key.
 
-``llm_attempts`` is the sum of the tries the client made, retries included (not the number of answers).
+* ``llm_attempts`` is the sum of the tries the client made, retries included (not the number of answers).
+* ``redactions`` is the total of items the engines masked before the prompt was sent.
+* ``personal_data_left_in_prompt`` is personal data still found in the prompt the model saw; non-zero
+  means something got through. (This was what ``redactions`` meant in earlier saved entries.)
 """
 
 from __future__ import annotations
@@ -13,8 +16,20 @@ import httpx
 import openai
 import pytest
 
-from agents.team2_contract import RiskAgent
+from agents.risk_agent import suggester
+from agents.risk_agent.engine import Ratings
+from agents.team2_contract import ComplianceAgent, RiskAgent
 from common import llm_audit, llm_client
+from tests.risk_agent.unit.test_risk_engine import _threat
+from tests.threat_agent.unit.test_generator import (
+    _build_user_prompt,
+    _make_asset,
+    _make_attack_path,
+    _make_context,
+    _make_kb_candidate,
+)
+
+EMAIL = "anna.keller@example.com"
 
 
 @pytest.fixture()
@@ -40,8 +55,10 @@ def client(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     monkeypatch.setattr(llm_client, "_call_api", fake_api)
     monkeypatch.setattr(llm_client, "get_settings", lambda: settings)
     monkeypatch.setattr(llm_audit, "get_settings", lambda: settings)
+    monkeypatch.setattr(suggester, "get_settings", lambda: settings)
     monkeypatch.setattr(llm_client.time, "sleep", lambda _s: None)
     monkeypatch.setenv("USE_LIVE_LLM", "true")
+    llm_audit.take_pending_redactions()  # start clean
     return state
 
 
@@ -97,6 +114,77 @@ class TestAttempts:
         settings = SimpleNamespace(LLM_AUDIT_PATH=str(path))
         monkeypatch.setattr(llm_audit, "get_settings", lambda: settings)
         client.failures = 2
+        llm_audit.set_pending_redactions(4)
         _ask()
         line = json.loads(path.read_text(encoding="utf-8").splitlines()[0])
-        assert line["attempts"] == 3
+        assert line["attempts"] == 3 and line["redactions_removed"] == 4
+
+
+class TestRedactions:
+    def test_the_risk_suggester_reports_what_it_masked(self, client: SimpleNamespace) -> None:
+        threat = _threat().model_copy(
+            update={"attack_vector": f"Replay of a command; contact {EMAIL} for the key"}
+        )
+        agent = RiskAgent()
+        with agent.tracking():
+            suggester.suggest(threat, None, {k: list(v) for k, v in Ratings.load().points.items()})
+        meta = agent.audit_meta()
+        assert meta["redactions"] >= 1
+        assert meta["personal_data_left_in_prompt"] == 0
+        assert EMAIL not in client.sent[0]
+
+    def test_the_threat_generator_reports_what_it_masked(self, client: SimpleNamespace) -> None:
+        asset = _make_asset().model_copy(update={"name": f"Controller (poc {EMAIL})"})
+        context = _make_context(assets=[asset])
+        path = _make_attack_path(
+            candidate=_make_kb_candidate(asset_id=asset.asset_id), target_asset_ids=[asset.asset_id]
+        )
+        prompt = _build_user_prompt(path, context, run_id=context.run_id)
+        assert EMAIL not in prompt
+        agent = RiskAgent()
+        with agent.tracking():
+            _ask(prompt)
+        meta = agent.audit_meta()
+        assert meta["redactions"] >= 1 and meta["personal_data_left_in_prompt"] == 0
+
+    def test_a_prompt_with_nothing_to_mask_reports_zero(self, client: SimpleNamespace) -> None:
+        agent = RiskAgent()
+        with agent.tracking():
+            suggester.suggest(_threat(), None, {k: list(v) for k, v in Ratings.load().points.items()})
+        meta = agent.audit_meta()
+        assert meta["redactions"] == 0 and meta["personal_data_left_in_prompt"] == 0
+
+    def test_personal_data_that_reaches_the_model_shows_in_the_new_key(
+        self, client: SimpleNamespace
+    ) -> None:
+        agent = RiskAgent()
+        with agent.tracking():
+            _ask(f"please write to {EMAIL}")  # nobody masked this one
+        meta = agent.audit_meta()
+        assert meta["redactions"] == 0
+        assert meta["personal_data_left_in_prompt"] >= 1
+
+    def test_the_count_cannot_leak_into_a_later_call(self, client: SimpleNamespace) -> None:
+        agent = RiskAgent()
+        with agent.tracking():
+            llm_audit.set_pending_redactions(5)
+            _ask("one")
+            _ask("two")
+        assert agent.audit_meta()["redactions"] == 5
+
+    def test_redactions_is_a_plain_total_with_no_labels(self, client: SimpleNamespace) -> None:
+        agent = RiskAgent()
+        with agent.tracking():
+            llm_audit.set_pending_redactions(2)
+            _ask()
+        assert agent.audit_meta()["redactions"] == 2
+        assert not isinstance(agent.audit_meta()["redactions"], dict)
+
+    def test_the_compliance_agent_calls_no_model_so_it_reports_no_redactions(self) -> None:
+        agent = ComplianceAgent()
+        meta = agent.audit_meta()
+        assert meta["llm_calls"] == 0
+        assert "redactions" not in meta and "personal_data_left_in_prompt" not in meta
+        from agents.compliance_agent import explainer
+
+        assert not hasattr(explainer, "chat_completion")

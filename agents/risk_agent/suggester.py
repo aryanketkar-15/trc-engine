@@ -28,9 +28,10 @@ from agents.risk_agent.schemas import (
     RiskInput,
 )
 from agents.threat_agent.schemas import AssetModel, ThreatScenario
+from common import llm_audit
 from common.llm_client import LLMClientError, chat_completion
 from common.llm_json import extract_json_text
-from common.pii_redaction import redact_pii
+from common.pii_redaction import redact_pii_with_count
 from config.settings import get_settings
 
 logger = logging.getLogger(__name__)
@@ -198,7 +199,9 @@ def _user_prompt(
             else None
         )
         facts["instruction"] = "Propose different adjustments that address the expert's reason."
-    return redact_pii(json.dumps(facts, default=str))
+    text, masked = redact_pii_with_count(json.dumps(facts, default=str))
+    llm_audit.set_pending_redactions(masked)
+    return text
 
 
 def _parse_adjustments(raw: str) -> list[dict[str, Any]]:

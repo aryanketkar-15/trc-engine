@@ -71,7 +71,9 @@ class TestContractSurface:
             )
         meta = agent.audit_meta()
         assert meta["llm_calls"] == 1 and meta["llm_model"] == "llama3.1:8b"
-        assert meta["llm_seconds"] == 1.5 and meta["redactions"] == {"personal_data_items": 1}
+        assert meta["llm_seconds"] == 1.5 and meta["llm_attempts"] == 1
+        # nobody masked this prompt: nothing was removed, and the address that reached the model is counted
+        assert meta["redactions"] == 0 and meta["personal_data_left_in_prompt"] == 1
         assert len(meta["prompts"][0]["sha256"]) == 64
         assert "owner@example.com" not in json.dumps(meta) and "system text" not in json.dumps(meta)
         agent.reset_calls()

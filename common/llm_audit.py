@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Callable
+from contextvars import ContextVar
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -22,6 +23,24 @@ logger = logging.getLogger(__name__)
 #: In-process observers of every call (the Team 2 agent classes use one to report what a run asked
 #: the model). They get the raw call details and must not keep the prompt text.
 _listeners: list[Callable[[dict[str, Any]], None]] = []
+
+
+#: How many items the engine masked in the prompt it is about to send (an engine builds a prompt,
+#: then the client sends it). The client takes the number when the call starts, so it cannot leak
+#: into a later call.
+_pending_redactions: ContextVar[int] = ContextVar("pending_redactions", default=0)
+
+
+def set_pending_redactions(count: int) -> None:
+    """Called by an engine right after it masked personal data in the prompt it will send next."""
+    _pending_redactions.set(max(int(count), 0))
+
+
+def take_pending_redactions() -> int:
+    """Read and clear the number set by the engine (0 when it set none)."""
+    count = _pending_redactions.get()
+    _pending_redactions.set(0)
+    return count
 
 
 def add_call_listener(listener: Callable[[dict[str, Any]], None]) -> None:
@@ -46,6 +65,7 @@ def record_call(
     temperature: float | None = None,
     seed: int | None = None,
     attempts: int = 1,
+    redactions_removed: int = 0,
 ) -> None:
     details = {
         "run_id": run_id,
@@ -59,6 +79,7 @@ def record_call(
         "temperature": temperature,
         "seed": seed,
         "attempts": attempts,
+        "redactions_removed": redactions_removed,
     }
     for listener in list(_listeners):
         try:
@@ -81,6 +102,7 @@ def record_call(
         "temperature": temperature,
         "seed": seed,
         "attempts": attempts,
+        "redactions_removed": redactions_removed,
     }
     try:
         target = Path(path)

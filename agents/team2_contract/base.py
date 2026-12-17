@@ -35,7 +35,8 @@ class CallRecord:
     response_chars: int
     seconds: float
     attempts: int  # tries the client made for this call, retries included
-    redactions: int
+    redactions: int  # items the engine masked before sending (Team 1's meaning)
+    personal_data_left: int  # personal data still found in the prompt the model saw
     failed: bool
 
 
@@ -80,7 +81,8 @@ class Team2Agent:
             response_chars=len(details.get("response") or ""),
             seconds=round(float(details.get("latency_ms") or 0) / 1000, 3),
             attempts=max(int(details.get("attempts") or 1), 1),
-            redactions=n_system + n_user,
+            redactions=max(int(details.get("redactions_removed") or 0), 0),
+            personal_data_left=n_system + n_user,
             failed=bool(details.get("error")),
         )
         with self._lock:
@@ -113,7 +115,10 @@ class Team2Agent:
                 # Every try the client made, retries included (Team 1 sums its attempts the same way).
                 "llm_attempts": sum(c.attempts for c in calls),
                 "llm_seconds": round(sum(c.seconds for c in calls), 2),
-                "redactions": {"personal_data_items": sum(c.redactions for c in calls)},
+                # Items the engines masked before the prompt was sent: a total, no per-label counts.
+                "redactions": sum(c.redactions for c in calls),
+                # Personal data found again in the prompt the model saw. Non-zero means something got through.
+                "personal_data_left_in_prompt": sum(c.personal_data_left for c in calls),
                 "prompts": [
                     {
                         "purpose": c.purpose,

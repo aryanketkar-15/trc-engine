@@ -40,7 +40,7 @@ from typing import Any
 
 import openai
 
-from common.llm_audit import record_call
+from common.llm_audit import record_call, take_pending_redactions
 from common.logging import get_logger, log_step
 from config.settings import get_settings
 
@@ -173,6 +173,7 @@ def chat_completion(
         model and prompt_version.
     """
     resolved_model = model or _DEFAULT_MODEL
+    removed = take_pending_redactions()  # what the engine masked in this prompt
     settings = get_settings()
     if timeout_seconds is None:
         timeout_seconds = float(getattr(settings, "LLM_TIMEOUT_SECONDS", _DEFAULT_TIMEOUT_SECONDS))
@@ -221,6 +222,7 @@ def chat_completion(
                 temperature=temperature,
                 seed=seed,
                 attempts=attempt,  # every try so far, retries included (the last one answered)
+                redactions_removed=removed,
             )
 
             log_step(

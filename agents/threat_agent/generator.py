@@ -71,6 +71,7 @@ from agents.threat_agent.scorer import compute_confidence_score
 if TYPE_CHECKING:
     pass  # common.llm_client types — wire here when replacing _call_llm() stub
 
+from common import llm_audit
 from common.llm_client import LLMClientError, chat_completion
 from common.llm_json import extract_json_text
 from common.logging import get_logger, log_step
@@ -282,6 +283,7 @@ def _build_user_prompt(
         sanitized_assets.append(asset_dict)
 
     assets_json = json.dumps(sanitized_assets, indent=2)
+    llm_audit.set_pending_redactions(total_redactions)  # reported with the call that sends it
 
     if total_redactions > 0:
         log_step(
