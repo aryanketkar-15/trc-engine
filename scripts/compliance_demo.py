@@ -41,8 +41,7 @@ from rich.table import Table
 from agents.compliance_agent import engine, explainer
 from agents.compliance_agent.engine import ComplianceDecision, ComplianceRecord, Rules, RulesError
 from agents.risk_agent.schemas import RiskAssessment
-from agents.threat_agent.project import load_inputs
-from agents.threat_agent.schemas import AssetModel
+from agents.threat_agent.project import AssetTable, asset_for, asset_table, load_inputs
 from scrp.state_manager import StateManager
 
 console = Console(highlight=False)
@@ -78,13 +77,11 @@ def ai_block(rec: ComplianceRecord) -> str:
     )
 
 
-def load_assets(path: str | None) -> dict[str, AssetModel]:
+def load_assets(path: str | None) -> AssetTable:
+    """The assets of the project file, keyed by (use case, asset id)."""
     if not path:
         return {}
-    assets: dict[str, AssetModel] = {}
-    for run in load_inputs(Path(path), "MAP"):
-        assets.update({a.asset_id: a for a in run.assets})
-    return assets
+    return asset_table(load_inputs(Path(path), "MAP"))
 
 
 def show_targets(records: list[ComplianceRecord], rules: Rules) -> None:
@@ -198,8 +195,9 @@ def main() -> int:
     confirmed: list[ComplianceRecord] = []
     rejected = 0
     for n, risk in enumerate(todo, 1):
-        level = engine.asset_criticality(assets.get(risk.asset_id), rules)
-        auth = engine.authenticity_flag(assets.get(risk.asset_id), rules)
+        asset = asset_for(assets, risk.use_case_id, risk.asset_id)
+        level = engine.asset_criticality(asset, rules)
+        auth = engine.authenticity_flag(asset, rules)
         proposal = engine.propose(risk, rules, criticality=level, authenticity_required=auth)
         ai = None
         if not args.no_ai:

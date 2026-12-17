@@ -8,6 +8,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
 from agents.threat_agent.chains import propose_chains
+from agents.threat_agent.project import AssetLookupError, require_unique_asset_ids
 from agents.threat_agent.router import get_state_manager
 from agents.threat_agent.schemas import AssetModel
 from common.auth import read_gate
@@ -79,6 +80,11 @@ def attack_chains(
     body: Annotated[ChainsRequest | None, Body()] = None,
 ) -> dict[str, Any]:
     """Multi-step attack chains proposed from approved threats, for an expert to review."""
+    assets = (body or ChainsRequest()).assets
+    try:
+        require_unique_asset_ids(assets, "the request")
+    except AssetLookupError as exc:
+        raise HTTPException(422, str(exc)) from exc
     threats = [t for t in state.get_threat_scenarios().values() if isinstance(t, dict)]
-    chains = propose_chains(threats, (body or ChainsRequest()).assets)
+    chains = propose_chains(threats, assets)
     return {"count": len(chains), "chains": chains}

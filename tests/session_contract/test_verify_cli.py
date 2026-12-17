@@ -40,10 +40,12 @@ def _answers(checksums: dict[str, str]) -> dict[str, Any]:
         "information_schema.tables": [(18,)],
         "alembic_version": [(v.ALEMBIC_HEAD,)],
         "pg_trigger": [("audit_log_immutable",)],
-        "FROM audit_log WHERE session_id": [(385,)],
+        "FROM audit_log WHERE session_id": [(401,)],
     }
     for table in v.TEAM2_TABLES:
-        out[f"FROM {table} WHERE"] = [(3, 1, 1, 3)]
+        rows, low, high, approved = v.EXPECTED_ARTEFACTS[table]
+        out[f"FROM {table} WHERE"] = [(rows, low, high, approved)]
+        out[f"max(version) FROM {table} t"] = [(uc, ver) for uc, ver in v.EXPECTED_LATEST_APPROVED[table].items()]
     for label, (table, where, _e) in v.KNOWN_CHECKSUMS.items():
         out[f"FROM {table} WHERE {where}"] = [(checksums[label],)]
     return out
@@ -55,11 +57,27 @@ GOOD = {label: expected for label, (_t, _w, expected) in v.KNOWN_CHECKSUMS.items
 def test_a_clean_database_passes_every_line() -> None:
     run = _fake_runner(_answers(GOOD))
     report = v.collect(run, v.KNOWN_SESSION)
-    lines = v.judge(report, (True, 385))
+    lines = v.judge(report, (True, 401))
     assert all(ok for ok, _ in lines), v.render(lines)
     text = v.render(lines)
-    assert "18 tables" in text and "audit chain intact over 385 entries" in text
+    assert "18 tables" in text and "audit chain intact over 401 entries" in text
     assert "threat_artefacts: 3 rows, versions 1 to 1, 3 approved" in text
+    assert "compliance_artefacts: 5 rows, versions 1 to 2, 5 approved" in text
+
+
+def test_a_missing_version_2_of_the_compliance_rows_is_a_failure() -> None:
+    answers = _answers(GOOD) | {
+        "FROM compliance_artefacts WHERE": [(3, 1, 1, 3)],
+        "max(version) FROM compliance_artefacts t": [("UC-01", 1), ("UC-02", 1), ("UC-03", 1)],
+    }
+    lines = v.judge(v.collect(_fake_runner(answers), v.KNOWN_SESSION), (True, 401))
+    assert sum(1 for ok, _ in lines if not ok) == 2  # the row counts and the latest approved versions
+
+
+def test_an_old_audit_count_is_a_failure() -> None:
+    answers = _answers(GOOD) | {"FROM audit_log WHERE session_id": [(385,)]}
+    lines = v.judge(v.collect(_fake_runner(answers), v.KNOWN_SESSION), (True, 385))
+    assert not all(ok for ok, _ in lines)
 
 
 def test_only_select_statements_are_sent() -> None:
@@ -70,7 +88,7 @@ def test_only_select_statements_are_sent() -> None:
 
 def test_a_changed_team_1_row_is_a_failure() -> None:
     bad = dict(GOOD) | {"Team 1 assets": "3:00000000000000000000000000000000"}
-    lines = v.judge(v.collect(_fake_runner(_answers(bad)), v.KNOWN_SESSION), (True, 385))
+    lines = v.judge(v.collect(_fake_runner(_answers(bad)), v.KNOWN_SESSION), (True, 401))
     failed = [text for ok, text in lines if not ok]
     assert failed == ["Team 1 assets: 3:00000000000000000000000000000000"]
     assert "FAIL  Team 1 assets" in v.render(lines)
@@ -78,20 +96,20 @@ def test_a_changed_team_1_row_is_a_failure() -> None:
 
 def test_a_broken_chain_or_a_wrong_entry_count_is_a_failure() -> None:
     report = v.collect(_fake_runner(_answers(GOOD)), v.KNOWN_SESSION)
-    assert not all(ok for ok, _ in v.judge(report, (False, 385)))
-    assert not all(ok for ok, _ in v.judge(report, (True, 384)))
+    assert not all(ok for ok, _ in v.judge(report, (False, 401)))
+    assert not all(ok for ok, _ in v.judge(report, (True, 400)))
     assert not all(ok for ok, _ in v.judge(report, None))
 
 
 def test_another_session_is_shown_but_not_compared_to_the_known_values() -> None:
     other = dict(GOOD) | {"Team 1 assets": "1:abc"}
-    lines = v.judge(v.collect(_fake_runner(_answers(other)), "some-other-session"), (True, 385))
+    lines = v.judge(v.collect(_fake_runner(_answers(other)), "some-other-session"), (True, 401))
     assert any("no stored value for this session" in text for _, text in lines)
 
 
 def test_wrong_alembic_head_or_missing_trigger_fails() -> None:
     answers = _answers(GOOD) | {"alembic_version": [("other",)], "pg_trigger": []}
-    lines = v.judge(v.collect(_fake_runner(answers), v.KNOWN_SESSION), (True, 385))
+    lines = v.judge(v.collect(_fake_runner(answers), v.KNOWN_SESSION), (True, 401))
     assert sum(1 for ok, _ in lines if not ok) == 2
 
 

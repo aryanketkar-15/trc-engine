@@ -127,3 +127,53 @@ def load_inputs(path: Path, run_suffix: str | None = None) -> list[ThreatAgentIn
     if is_project_payload(data):
         return expand_project(ProjectInput.model_validate(data), run_suffix)
     return [ThreatAgentInput.model_validate(data)]
+
+
+# ---------------------------------------------------------------------------- asset lookup
+
+
+class AssetLookupError(ValueError):
+    """An asset id cannot be resolved to one asset, because several use cases have the same id."""
+
+
+AssetTable = dict[tuple[str | None, str], AssetModel]
+
+
+def asset_table(runs: list[ThreatAgentInput]) -> AssetTable:
+    """Every asset of every run, keyed by (use case, asset id).
+
+    Asset ids are only unique inside one use case: AS-1 of UC-01 and AS-1 of UC-02 are different
+    assets. A table keyed by the id alone keeps the last one read and is wrong for the rest.
+    """
+    return {(run.use_case_id, a.asset_id): a for run in runs for a in run.assets}
+
+
+def asset_for(table: AssetTable, use_case_id: str | None, asset_id: str) -> AssetModel | None:
+    """The asset of this use case, or None. Never an asset of another use case.
+
+    A record without a use case id is resolved by the asset id only when exactly one use case
+    has it; if several do, that is an error and not a guess.
+    """
+    exact = table.get((use_case_id, asset_id))
+    if exact is not None:
+        return exact
+    if use_case_id is None:
+        matches = [a for (_, aid), a in table.items() if aid == asset_id]
+        if len(matches) > 1:
+            raise AssetLookupError(
+                f"asset id {asset_id} exists in several use cases and the record names none of them"
+            )
+        return matches[0] if matches else None
+    return table.get((None, asset_id))
+
+
+def require_unique_asset_ids(assets: list[AssetModel], what: str = "the request") -> None:
+    """Refuse a flat asset list in which one id appears twice (several use cases mixed)."""
+    seen: set[str] = set()
+    for a in assets:
+        if a.asset_id in seen:
+            raise AssetLookupError(
+                f"{what} lists asset id {a.asset_id} more than once; asset ids repeat across use "
+                "cases, so send the assets of one use case per request"
+            )
+        seen.add(a.asset_id)

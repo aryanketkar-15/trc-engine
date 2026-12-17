@@ -22,7 +22,7 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from agents.risk_agent import report
-from agents.threat_agent.project import load_inputs
+from agents.threat_agent.project import AssetLookupError, load_inputs
 from scrp.state_manager import StateManager
 
 
@@ -44,15 +44,21 @@ def main() -> int:
     assets: list[Any] = []
     use_case_assets: list[Any] = []
     if args.input:
-        seen: dict[str, Any] = {}
-        for run in load_inputs(Path(args.input), "REPORT"):
-            seen.update({a.asset_id: a for a in run.assets})
-            if args.use_case and run.use_case_id == args.use_case:
-                use_case_assets = list(run.assets)
-        assets = list(seen.values())
-    data = report.build_report(
-        StateManager(scrs), args.project_id, args.use_case, assets, use_case_assets
-    )
+        # Asset ids repeat across use cases (AS-1 of UC-01 is not AS-1 of UC-02), so the assets of
+        # one report are those of its own use case. All use cases at once only works if no id
+        # repeats.
+        runs = load_inputs(Path(args.input), "REPORT")
+        if args.use_case:
+            runs = [r for r in runs if r.use_case_id == args.use_case]
+        assets = [a for run in runs for a in run.assets]
+        use_case_assets = list(assets) if args.use_case else []
+    try:
+        data = report.build_report(
+            StateManager(scrs), args.project_id, args.use_case, assets, use_case_assets
+        )
+    except AssetLookupError as exc:
+        print(f"{exc}. Run the report with --use-case.")
+        return 2
     if not data["summary"]["approved_threats"]:
         print("No approved threats found for this selection.")
         return 1

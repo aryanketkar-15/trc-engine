@@ -12,6 +12,7 @@ from typing import Any
 from agents.risk_agent.engine import rank_per_asset
 from agents.risk_agent.schemas import RiskAssessment
 from agents.threat_agent.chains import propose_chains
+from agents.threat_agent.project import require_unique_asset_ids
 from scrp.state_manager import StateManager
 
 COLUMNS = [
@@ -113,6 +114,8 @@ def build_report(
     use_case_assets: list[Any] | None = None,
 ) -> dict[str, Any]:
     """The TARA report. ``use_case_assets`` (the assets of this use case) adds the coverage list."""
+    # ``assets`` is one flat list: the ids must not repeat, so it holds the assets of one use case.
+    require_unique_asset_ids(assets or [], "the asset list of the report")
     threats = {
         str(t): v
         for t, v in state.get_threat_scenarios().items()

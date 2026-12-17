@@ -15,6 +15,7 @@ from agents.risk_agent import engine, report, suggester
 from agents.risk_agent.engine import Ratings, RatingsError
 from agents.risk_agent.schemas import RiskAssessment, RiskInput, TreatmentDecision
 from agents.risk_agent.staleness import check_risk_staleness
+from agents.threat_agent.project import AssetLookupError, require_unique_asset_ids
 from agents.threat_agent.router import get_state_manager
 from agents.threat_agent.schemas import AssetModel, ThreatScenario
 from common.auth import Principal, decided_by, read_gate, require_approver
@@ -59,6 +60,14 @@ class ApproveRequest(BaseModel):
     )
 
 
+def _one_use_case(assets: list[AssetModel]) -> None:
+    """Asset ids repeat across use cases: one request carries the assets of one use case."""
+    try:
+        require_unique_asset_ids(assets, "the request")
+    except AssetLookupError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
 def _approved_threats(
     state: StateManager, project_id: str | None, use_case_id: str | None
 ) -> dict[str, ThreatScenario]:
@@ -99,7 +108,7 @@ def _score_all(
         try:
             scored.append(engine.score(threat, item, ratings))
         except RatingsError as exc:
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+            raise HTTPException(422, str(exc)) from exc
     return engine.rank_per_asset(scored)
 
 
@@ -122,6 +131,7 @@ def suggest_ratings(
 ) -> dict[str, Any]:
     """Suggested ratings for every approved threat (proposals, not decisions)."""
     threats = _approved_threats(state, body.project_id, body.use_case_id)
+    _one_use_case(body.assets)
     assets = {a.asset_id: a for a in body.assets}
     suggestions = [
         suggester.suggest(t, assets.get(t.asset_id), _factor_values(ratings))
@@ -172,13 +182,13 @@ def approve_risks(
             for a in ranked
         ]
     except RatingsError as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+        raise HTTPException(422, str(exc)) from exc
     try:
         stored = state.commit_risk_assessments(
             [a.model_dump(mode="json") for a in final], supersede_reason=body.supersede_reason
         )
     except NotApprovedError as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+        raise HTTPException(422, str(exc)) from exc
     except WouldOverwriteError as exc:
         raise HTTPException(
             status.HTTP_409_CONFLICT,
@@ -233,6 +243,7 @@ def reject_suggestion(
                 "and send them to /approve."
             ),
         }
+    _one_use_case(body.assets)
     assets = {a.asset_id: a for a in body.assets}
     new = suggester.suggest(
         threat,

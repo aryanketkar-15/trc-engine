@@ -53,8 +53,8 @@ from agents.risk_agent.schemas import (
     Treatment,
     TreatmentDecision,
 )
-from agents.threat_agent.project import load_inputs
-from agents.threat_agent.schemas import AssetModel, ThreatScenario
+from agents.threat_agent.project import AssetTable, asset_for, asset_table, load_inputs
+from agents.threat_agent.schemas import ThreatScenario
 from scrp.state_manager import StateManager
 
 console = Console(highlight=False)
@@ -99,15 +99,12 @@ def impact_text(impact: ImpactRatings) -> str:
     return "  ".join(parts)
 
 
-def load_assets(path: str | None, use_case: str | None) -> dict[str, AssetModel]:
+def load_assets(path: str | None, use_case: str | None) -> AssetTable:
+    """The assets of the project file keyed by (use case, asset id), or of one use case if it is named."""
     if not path:
         return {}
-    assets: dict[str, AssetModel] = {}
-    for run in load_inputs(Path(path), "RISK"):
-        if use_case and run.use_case_id != use_case:
-            continue
-        assets.update({a.asset_id: a for a in run.assets})
-    return assets
+    runs = [r for r in load_inputs(Path(path), "RISK") if not use_case or r.use_case_id == use_case]
+    return asset_table(runs)
 
 
 def approved_threats(sm: StateManager, use_case: str | None) -> list[ThreatScenario]:
@@ -345,17 +342,18 @@ def main() -> int:
     skipped = 0
     for n, threat in enumerate(todo, 1):
         show_threat(threat, n, len(todo))
-        ri = suggester.suggest(threat, assets.get(threat.asset_id), valid)
+        asset = asset_for(assets, threat.use_case_id, threat.asset_id)
+        ri = suggester.suggest(threat, asset, valid)
         show_input(ri)
         while True:
             try:
                 assessment = annotate_treatment(
-                    engine.score(threat, ri, ratings), assets.get(threat.asset_id), ratings
+                    engine.score(threat, ri, ratings), asset, ratings
                 )
             except RatingsError as exc:
                 console.print(f"[red]{exc}[/red]")
                 if args.auto:  # no one is there to type: use the rule default instead of asking
-                    ri = suggester.deterministic_suggestion(threat, assets.get(threat.asset_id))
+                    ri = suggester.deterministic_suggestion(threat, asset)
                 else:
                     ri = edit_input(threat.tid, ratings, ri)
                 continue
@@ -381,7 +379,7 @@ def main() -> int:
                     ri = edit_input(threat.tid, ratings, ri)
                     continue
                 new = suggester.suggest(
-                    threat, assets.get(threat.asset_id), valid, feedback=reason, previous=ri
+                    threat, asset, valid, feedback=reason, previous=ri
                 )
                 console.print(
                     f"  [cyan]New suggestion ({used}/{MAX_REJECTIONS} rejections used):[/cyan]"

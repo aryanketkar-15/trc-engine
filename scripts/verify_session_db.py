@@ -38,6 +38,21 @@ KNOWN_CHECKSUMS = {
     ),
 }
 ALEMBIC_HEAD = "9f3c1d04b7a2"
+#: What this dump holds for the known session: audit entries, and per Team 2 table the rows, the lowest and the
+#: highest version and how many rows are approved. The compliance rows of UC-01 and UC-02 have a version 2 that
+#: corrects 12 items of version 1 (an asset lookup bug); UC-03 has only version 1.
+EXPECTED_AUDIT_ROWS = 401
+EXPECTED_ARTEFACTS = {
+    "threat_artefacts": (3, 1, 1, 3),
+    "risk_artefacts": (3, 1, 1, 3),
+    "compliance_artefacts": (5, 1, 2, 5),
+}
+#: The latest approved version of each use case: the one a reader should take.
+EXPECTED_LATEST_APPROVED = {
+    "threat_artefacts": {"UC-01": 1, "UC-02": 1, "UC-03": 1},
+    "risk_artefacts": {"UC-01": 1, "UC-02": 1, "UC-03": 1},
+    "compliance_artefacts": {"UC-01": 2, "UC-02": 2, "UC-03": 1},
+}
 TEAM2_TABLES = ("threat_artefacts", "risk_artefacts", "compliance_artefacts")
 
 Runner = Callable[[str, dict[str, Any]], list[Sequence[Any]]]
@@ -83,6 +98,12 @@ def collect(run: Runner, session_id: str) -> dict[str, Any]:
         report["artefacts"][table] = {
             "rows": rows[0], "min_version": rows[1], "max_version": rows[2], "approved": rows[3],
         }
+        latest = run(
+            f"SELECT usecase_id, max(version) FROM {table} t "  # - table names are constants above
+            "WHERE session_id = :s AND approval_status = 'approved' GROUP BY usecase_id",
+            {"s": session_id},
+        )
+        report["artefacts"][table]["latest_approved"] = {str(r[0]): int(r[1]) for r in latest}
     for label, (table, where, _expected) in KNOWN_CHECKSUMS.items():
         report["checksums"][label] = scalar(checksum_sql(table, where), s=session_id)
     return report
@@ -103,6 +124,16 @@ def judge(report: dict[str, Any], chain: tuple[bool, int] | None) -> list[tuple[
             (info["rows"] > 0, f"{table}: {info['rows']} rows, versions {info['min_version']} to "
              f"{info['max_version']}, {info['approved']} approved")
         )
+    if report["session_id"] == KNOWN_SESSION:
+        for table, info in report["artefacts"].items():
+            got = (info["rows"], info["min_version"], info["max_version"], info["approved"])
+            lines.append((got == EXPECTED_ARTEFACTS[table], f"{table} as expected for this dump {EXPECTED_ARTEFACTS[table]} [{got}]"))
+            lines.append((
+                info.get("latest_approved") == EXPECTED_LATEST_APPROVED[table],
+                f"{table}: latest approved version per use case {EXPECTED_LATEST_APPROVED[table]} "
+                f"[{info.get('latest_approved')}]",
+            ))
+        lines.append((report["audit_rows"] == EXPECTED_AUDIT_ROWS, f"{EXPECTED_AUDIT_ROWS} audit entries [{report['audit_rows']}]"))
     if chain is None:
         lines.append((False, "audit chain could not be checked (Team 1's package not found)"))
     else:
