@@ -40,7 +40,7 @@ from agents.team2_contract.schemas import (
     mean_confidence,
 )
 from agents.threat_agent import orchestrator as threat_orchestrator
-from agents.threat_agent.coverage import coverage_paths
+from agents.threat_agent.coverage import coverage_paths, uncovered_assets
 from agents.threat_agent.generator import PROMPT_TEMPLATE_VERSION as THREAT_PROMPT_VERSION
 from agents.threat_agent.schemas import AssetModel, ThreatAgentInput
 from agents.threat_agent.team1_import import (
@@ -181,11 +181,13 @@ class ThreatAgent(Team2Agent):
                     not in skip
                 ]
             gaps: list[dict[str, str]] | None = None
+            uncovered: list[dict[str, Any]] | None = None
             if coverage:
                 per_asset: dict[str, list[Any]] = {}
                 for p in sorted(paths, key=lambda x: -x.chain_confidence):
                     per_asset.setdefault(p.target_asset_ids[0] if p.target_asset_ids else "?", []).append(p)
                 chosen, gaps = coverage_paths(agent_input, candidates, per_asset, skip or set())
+                uncovered = uncovered_assets(agent_input.assets, chosen, gaps)
             else:
                 chosen = _spread_over_assets(paths, max_paths)
             scenarios, retries, status = generate(agent_input, paths=chosen)
@@ -209,6 +211,7 @@ class ThreatAgent(Team2Agent):
             validator_retries=int(retries),
             validation_status=str(status),
             coverage_gaps=gaps,
+            uncovered_assets=uncovered,
             provenance=RunProvenance.from_meta(
                 self.audit_meta(),
                 kb_snapshot_version=next((i.kb_snapshot_version for i in items if i.kb_snapshot_version), None),

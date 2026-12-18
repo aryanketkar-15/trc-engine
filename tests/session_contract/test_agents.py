@@ -149,6 +149,25 @@ class TestThreatAgent:
             {"asset_id": "AS-2", "property": "confidentiality", "wanted_stride": "InformationDisclosure"},
         ]
 
+    def test_an_asset_with_no_matching_pattern_is_listed_as_uncovered_not_left_out_silently(self) -> None:
+        record = ThreatAgent(fetch=candidates, generate=fake_generate).run(**INPUTS)
+        assert record.uncovered_assets == []  # both assets got a threat
+
+        def only_first(plan: Any) -> list[KBCandidate]:
+            return [c for c in candidates(plan) if c.asset_id == "AS-1"]
+
+        record = ThreatAgent(fetch=only_first, generate=fake_generate).run(**INPUTS)
+        assert [t.asset_ids[0] for t in record.threats] == ["AS-1"]
+        assert record.uncovered_assets == [
+            {
+                "asset_id": "AS-2",
+                "name": "E-key credential",
+                "missing_properties": ["confidentiality", "integrity"],
+                "reason": "no retrieved pattern has a STRIDE hint that matches a required property",
+            }
+        ]
+        assert ThreatAgent(fetch=candidates, generate=fake_generate).run(**INPUTS, coverage=False).uncovered_assets is None
+
     def test_coverage_mode_does_not_propose_a_property_the_asset_does_not_require(self) -> None:
         def two_hints(plan: Any) -> list[KBCandidate]:
             out = []

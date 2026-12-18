@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from typing import Any
 
+NO_MATCHING_PATTERN = "no retrieved pattern has a STRIDE hint that matches a required property"
+
 PROPERTY_STRIDE = {
     "confidentiality": "InformationDisclosure",
     "integrity": "Tampering",
@@ -51,3 +53,29 @@ def coverage_paths(
             ):
                 gaps.append({"asset_id": asset.asset_id, "property": prop, "wanted_stride": stride})
     return chosen, gaps
+
+
+def uncovered_assets(
+    assets: list[Any], chosen: list[Any], gaps: list[dict[str, str]]
+) -> list[dict[str, Any]]:
+    """The assets that got no threat at all, with the required properties that found no pattern.
+
+    A record for the reader: these assets were analysed and no retrieved pattern carried a matching
+    STRIDE hint. That is a gap in the knowledge base, not a finding that the asset is safe. A person
+    decides what to do: add a pattern, add a threat by hand, or record that none applies.
+    """
+    covered = {a for p in chosen for a in (p.target_asset_ids or [])}
+    out: list[dict[str, Any]] = []
+    for asset in assets:
+        if asset.asset_id in covered:
+            continue
+        missing = [g["property"] for g in gaps if g["asset_id"] == asset.asset_id]
+        out.append(
+            {
+                "asset_id": asset.asset_id,
+                "name": asset.name,
+                "missing_properties": missing,
+                "reason": NO_MATCHING_PATTERN,
+            }
+        )
+    return out

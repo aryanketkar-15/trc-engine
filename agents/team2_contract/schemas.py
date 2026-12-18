@@ -228,6 +228,8 @@ class ThreatArtefactContent(ArtefactRecord):
     #: Required (asset, property) pairs with no retrieved candidate whose STRIDE hint matches the
     #: property: no threat was generated for them. None when the run did not measure coverage.
     coverage_gaps: list[dict[str, str]] | None = None
+    #: Assets with no threat at all and the properties that found no pattern (None when coverage selection is off).
+    uncovered_assets: list[dict[str, Any]] | None = None
     provenance: RunProvenance
     threats: list[ThreatItem] = Field(default_factory=list)
 
