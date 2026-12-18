@@ -164,6 +164,14 @@ class TestRedactions:
         assert meta["redactions"] == 0
         assert meta["personal_data_left_in_prompt"] >= 1
 
+    def test_a_decimal_number_such_as_a_retrieval_score_is_not_counted_as_personal_data(self) -> None:
+        from agents.team2_contract.base import personal_data_found
+
+        assert personal_data_found('"retrieval_score": 0.7886752572260876, "x": 12.5') == 0
+        assert personal_data_found("call 555-123-4567 today") == 1
+        assert personal_data_found("call 555.123.4567 or 5551234567") == 2
+        assert personal_data_found(f"score 0.7886752572260876 and {EMAIL}") == 1
+
     def test_the_count_cannot_leak_into_a_later_call(self, client: SimpleNamespace) -> None:
         agent = RiskAgent()
         with agent.tracking():

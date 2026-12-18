@@ -14,6 +14,7 @@ sizes and the time. This matches what Team 1 logs for their own agents.
 from __future__ import annotations
 
 import hashlib
+import re
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -23,6 +24,15 @@ from typing import Any
 from common import llm_audit
 from common.pii_redaction import redact_pii_with_count
 from config.settings import get_settings
+
+# A decimal number such as a retrieval score (0.7886752572260876) is not personal data. Only the count below ignores
+# it; the redaction pattern in ``common.pii_redaction`` is not changed.
+_DECIMAL_NUMBER = re.compile(r"(?<![\d.])\d+\.\d+(?![\d.])")
+
+
+def personal_data_found(text: str) -> int:
+    """How many personal-data items the redactor still finds in ``text``, not counting decimal numbers."""
+    return redact_pii_with_count(_DECIMAL_NUMBER.sub("0", text))[1]
 
 
 @dataclass(frozen=True)
@@ -69,8 +79,11 @@ class Team2Agent:
             self._calls = []
 
     def _on_call(self, details: dict[str, Any]) -> None:
-        redacted_system, n_system = redact_pii_with_count(str(details.get("system_prompt") or ""))
-        redacted_user, n_user = redact_pii_with_count(str(details.get("user_prompt") or ""))
+        system_text = str(details.get("system_prompt") or "")
+        user_text = str(details.get("user_prompt") or "")
+        redacted_system, _ = redact_pii_with_count(system_text)
+        redacted_user, _ = redact_pii_with_count(user_text)
+        n_system, n_user = personal_data_found(system_text), personal_data_found(user_text)
         digest = hashlib.sha256((redacted_system + "\n" + redacted_user).encode("utf-8")).hexdigest()
         record = CallRecord(
             purpose=str(details.get("prompt_version") or "unversioned"),
