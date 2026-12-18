@@ -39,6 +39,7 @@ from agents.team2_contract.schemas import (
     mean_confidence,
 )
 from agents.threat_agent import orchestrator as threat_orchestrator
+from agents.threat_agent.coverage import coverage_paths
 from agents.threat_agent.generator import PROMPT_TEMPLATE_VERSION as THREAT_PROMPT_VERSION
 from agents.threat_agent.schemas import AssetModel, ThreatAgentInput
 from agents.threat_agent.team1_import import (
@@ -138,11 +139,16 @@ class ThreatAgent(Team2Agent):
         run_suffix: str | None = None,
         max_paths: int = 12,
         skip: set[tuple[str, str]] | None = None,
+        coverage: bool = True,
     ) -> ThreatArtefactContent:
         """Propose threats for one use case. Every threat comes back ``pending``.
 
         ``previous`` is the content of an earlier version (if any); it keeps the ``T<n>`` numbers stable.
         ``skip`` holds (asset, pattern) pairs a person already approved, so they are not proposed again.
+        ``coverage`` (default True) picks one path for every required (asset, property) pair whose retrieved
+        candidate has a matching STRIDE hint, and writes the pairs that have none to ``coverage_gaps``; this is
+        the selection the stand-alone pipeline uses. ``max_paths`` is ignored in this mode. ``coverage=False``
+        takes the best ``max_paths`` paths in turn from each asset, with no property check and no gaps.
         """
         from agents.threat_agent.attack_chain import build_paths, build_single_step_path
         from agents.threat_agent.retrieval import build_retrieval_plan, fetch_candidates
@@ -173,7 +179,14 @@ class ThreatAgent(Team2Agent):
                     if (p.target_asset_ids[0] if p.target_asset_ids else "?", p.steps[0].pattern_id)
                     not in skip
                 ]
-            chosen = _spread_over_assets(paths, max_paths)
+            gaps: list[dict[str, str]] | None = None
+            if coverage:
+                per_asset: dict[str, list[Any]] = {}
+                for p in sorted(paths, key=lambda x: -x.chain_confidence):
+                    per_asset.setdefault(p.target_asset_ids[0] if p.target_asset_ids else "?", []).append(p)
+                chosen, gaps = coverage_paths(agent_input, candidates, per_asset, skip or set())
+            else:
+                chosen = _spread_over_assets(paths, max_paths)
             scenarios, retries, status = generate(agent_input, paths=chosen)
         scenarios = list(scenarios)
         numbers = carry_numbers([s.tid for s in scenarios], previous)
@@ -194,6 +207,7 @@ class ThreatAgent(Team2Agent):
             asset_version=int(asset_version) if asset_version else None,
             validator_retries=int(retries),
             validation_status=str(status),
+            coverage_gaps=gaps,
             provenance=RunProvenance.from_meta(
                 self.audit_meta(),
                 kb_snapshot_version=next((i.kb_snapshot_version for i in items if i.kb_snapshot_version), None),

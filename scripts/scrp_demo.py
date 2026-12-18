@@ -45,6 +45,8 @@ from rich.panel import Panel
 from rich.prompt import Prompt
 from rich.table import Table
 
+from agents.threat_agent.coverage import PROPERTY_STRIDE, coverage_paths  # noqa: F401
+
 console = Console(highlight=False)
 
 FIXTURE_DIR = _ROOT / "tests" / "threat_agent" / "e2e" / "fixtures"
@@ -538,44 +540,6 @@ class Session:
 
 
 # --------------------------------------------------------------------- display
-
-
-PROPERTY_STRIDE = {
-    "confidentiality": "InformationDisclosure",
-    "integrity": "Tampering",
-    "availability": "DenialOfService",
-    "authenticity": "Spoofing",
-}
-
-
-def coverage_paths(
-    agent_input: Any,
-    candidates: list[Any],
-    per_asset: dict[str, list[Any]],
-    skip: set[tuple[str, str]],
-) -> tuple[list[Any], list[dict[str, str]]]:
-    """One path per required (asset, property) pair that has a retrieved candidate whose STRIDE
-    hint matches the property; the pairs without such a candidate are returned as gaps."""
-    hint_of = {(c.asset_id, c.pattern_id): stride_name(c.stride_hint) for c in candidates}
-    chosen: list[Any] = []
-    gaps: list[dict[str, str]] = []
-    for asset in agent_input.assets:
-        for prop, stride in PROPERTY_STRIDE.items():
-            if not getattr(asset.security_attributes, prop):
-                continue
-            options = [
-                p
-                for p in per_asset.get(asset.asset_id, [])
-                if hint_of.get((asset.asset_id, p.steps[0].pattern_id)) == stride
-                and p.path_id not in {c.path_id for c in chosen}
-            ]
-            if options:
-                chosen.append(options[0])
-            elif not any(
-                a == asset.asset_id and hint_of.get((a, pid)) == stride for (a, pid) in skip
-            ):
-                gaps.append({"asset_id": asset.asset_id, "property": prop, "wanted_stride": stride})
-    return chosen, gaps
 
 
 def save_coverage_gaps(scrs_path: Path, agent_input: Any, gaps: list[dict[str, str]]) -> None:

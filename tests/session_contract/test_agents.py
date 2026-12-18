@@ -10,6 +10,7 @@ import pytest
 
 from agents.team2_contract import ComplianceAgent, RiskAgent, ThreatAgent
 from agents.team2_contract.base import provider_label
+from agents.threat_agent.schemas import KBCandidate, KBSource, STRIDECategory
 from common import llm_audit
 from tests.session_contract.helpers import (
     INPUTS,
@@ -131,12 +132,45 @@ class TestThreatAgent:
         assert sorted(t.id for t in mixed.threats) == ["T2", "T3"]
 
     def test_max_paths_and_skip_limit_what_is_proposed(self) -> None:
-        one = ThreatAgent(fetch=candidates, generate=fake_generate).run(**INPUTS, max_paths=1)
+        one = ThreatAgent(fetch=candidates, generate=fake_generate).run(**INPUTS, max_paths=1, coverage=False)
         assert len(one.threats) == 1
         none = ThreatAgent(fetch=candidates, generate=fake_generate).run(
             **INPUTS, skip={("AS-1", "CAPEC-94"), ("AS-2", "CWE-345")}
         )
         assert none.threats == []
+
+    def test_coverage_mode_proposes_only_for_required_properties_and_writes_the_gaps(self) -> None:
+        """Default mode: one path per required (asset, property) pair with a matching STRIDE hint, gaps saved."""
+        record = ThreatAgent(fetch=candidates, generate=fake_generate).run(**INPUTS)
+        assert [(t.asset_ids[0], t.kb_reference) for t in record.threats] == [("AS-1", "CAPEC-94"), ("AS-2", "CWE-345")]
+        assert record.coverage_gaps == [
+            {"asset_id": "AS-1", "property": "availability", "wanted_stride": "DenialOfService"},
+            {"asset_id": "AS-1", "property": "authenticity", "wanted_stride": "Spoofing"},
+            {"asset_id": "AS-2", "property": "confidentiality", "wanted_stride": "InformationDisclosure"},
+        ]
+
+    def test_coverage_mode_does_not_propose_a_property_the_asset_does_not_require(self) -> None:
+        def two_hints(plan: Any) -> list[KBCandidate]:
+            out = []
+            for query in plan.queries:
+                for pattern, hint in (("CAPEC-94", STRIDECategory.TAMPERING), ("CWE-200", STRIDECategory.INFORMATION_DISCLOSURE)):
+                    out.append(
+                        KBCandidate(
+                            pattern_id=pattern, source=KBSource.CAPEC if pattern.startswith("CAPEC") else KBSource.CWE,
+                            title=pattern, description="A pattern from the catalogue.", retrieval_score=0.8,
+                            asset_id=query["asset_id"], stride_hint=hint, mitre_tactics=[],
+                        )
+                    )
+            return out
+
+        loose = ThreatAgent(fetch=two_hints, generate=fake_generate).run(**INPUTS, max_paths=4, coverage=False)
+        assert ("AS-1", "CWE-200") in {(t.asset_ids[0], t.kb_reference) for t in loose.threats}
+        assert loose.coverage_gaps is None
+        tight = ThreatAgent(fetch=two_hints, generate=fake_generate).run(**INPUTS, max_paths=1)
+        assert {(t.asset_ids[0], t.kb_reference) for t in tight.threats} == {
+            ("AS-1", "CAPEC-94"), ("AS-2", "CAPEC-94"), ("AS-2", "CWE-200"),
+        }
+        assert [g["property"] for g in tight.coverage_gaps or []] == ["availability", "authenticity"]
 
     def test_a_table_without_assets_is_refused(self) -> None:
         with pytest.raises(ValueError, match="no assets"):
