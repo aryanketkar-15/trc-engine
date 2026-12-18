@@ -58,7 +58,14 @@ Checked: all nine apply in this order to a fresh copy of Integrated-Pipeline (`d
 - **Redactor:** a long retrieval score such as `0.7886752572260876` is no longer masked as a phone number (`common/pii_redaction.py`). A new run's prompts can therefore differ slightly from earlier runs, and the stored prompt digest is now the digest of the text the model actually received.
 - **Optional switch `TRC_AUDIT_STORE_PROMPT_TEXT` (off by default):** set to `1`, `true`, `yes` or `on` to keep the redacted prompt text (`prompt_texts`) and the retrieved knowledge-base passages (`retrieved_kb`, Threat Agent) in the `agent_output` audit meta. Redacted like the prompt the model receives, never in the artefact payload, and nothing extra is stored while it is off. Details: `docs/Team2_Session_Contract.md` and `docs/team2_session_database/Field_Reference.md`.
 
+## A reviewer can add a threat (add_threat_scenario)
+- **New function `add_threat_scenario`** (`agents/team2_contract/add_threat.py`): a reviewer can add a threat scenario only while the Threat step is awaiting approval. The new threat starts as "to decide", gets the next `T<n>`, is marked "expert (added by reviewer)" with the reviewer's (unverified) name, closes the coverage gap for its asset and property, and writes one audit entry (`threat_added`). Optional new fields on a threat item: `title`, `property`, `source`, `added_by`, `added_at`, `identity_checked`, `scripted`.
+- **Console patches** (in `patches/`): `T3-15_add_threat_scenario` (API, orchestrator and screen: button, form, "Added by reviewer" tag, reviewer's reason in the panel) and `T3-16_sidebar_nine_agents` (sidebar text). Each has a short note beside it. Both pass `git apply --check` on Integrated-Pipeline `d9fe2d4`.
+
 ## Open points
+- **Reopening an approved Threat step** (to add a threat after approval) is not built; it needs Team 1. Today the step must be sent back first.
+- **The Trace decision log does not list `threat_added` yet** (optional for Team 3).
+- **The session title in the dump** ("CSDL-100 demo - Team 1 + Team 2") is data in Team 1's dump; the database was not changed.
 - **Reject and send back on an approved step returns 409** (patch idea T3-04): needs a decision and a fix by Team 1.
 - **A killed server leaves a step stuck** (T1-05): Team 1.
 - **Redactor:** it masks a long retrieval score as a phone number, while the model still sees the real scores; the stored prompt digest is the hash of the redacted text. Not fixed.

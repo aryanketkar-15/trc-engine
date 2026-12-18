@@ -82,6 +82,9 @@ One item of `threats` (29 keys, all present in all 85):
 | `item_status` | string | the decision on this item: `pending`, `approved`, `rejected`, `edited` (saved: all `approved`) |
 | `approved_by`, `approved_at` | string, datetime; null | who approved this item and when |
 | `decided_by`, `decided_at`, `decision_reason` | string, datetime, string; null | used for a rejection or an edit; null in all 85 saved items |
+| `title`, `property` | string; absent on the agent's own threats | only on a threat a reviewer added: its short title and the required asset property it addresses |
+| `source`, `added_by`, `added_at` | string, string, datetime; absent on the agent's own threats | only on a reviewer-added threat: `source` is "expert (added by reviewer)", `added_by` the name typed on the screen, `added_at` the time |
+| `identity_checked`, `scripted` | boolean; absent on the agent's own threats | only on a reviewer-added threat: `identity_checked` is false while login is off (the name is unverified); `scripted` is true if a script added it |
 | `asset_version`, `asset_fingerprint`, `context_fingerprint` | string, null | what the threat was generated from; a change means the threat is stale |
 | `kb_snapshot_version` | string, null | knowledge base version, `kb-2300-31033c66edc7` in the saved run |
 | `run_id`, `project_id`, `use_case_id` | string, null | |

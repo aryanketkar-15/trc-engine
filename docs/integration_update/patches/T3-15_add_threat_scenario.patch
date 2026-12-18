@@ -1,0 +1,521 @@
+diff --git a/app/api/pipeline.py b/app/api/pipeline.py
+index 822e0d7..d7d330a 100644
+--- a/app/api/pipeline.py
++++ b/app/api/pipeline.py
+@@ -348,6 +348,28 @@ def decide(session_id: str, step: str, body: Decisions, usecase_id: str = Query(
+     return {"message": message, "items": item_review.summary(step, decided)}
+ 
+ 
++class NewThreat(BaseModel):
++    asset_id: str = Field(..., min_length=1, max_length=40)
++    property: str = Field(..., min_length=1, max_length=40)
++    stride_category: str = Field(..., min_length=1, max_length=40)
++    title: str = Field(..., min_length=3, max_length=160)
++    description: str = Field(..., min_length=10, max_length=2000)
++    reason: str = Field(..., min_length=3, max_length=1000)
++
++
++@router.post("/sessions/{session_id}/steps/threat/scenarios", status_code=status.HTTP_201_CREATED,
++             summary="A reviewer adds a threat scenario to a Threat step that is awaiting approval")
++def add_threat(session_id: str, body: NewThreat, usecase_id: str = Query(...),
++               db: Session = Depends(get_db), name: str = Depends(approver)) -> dict:
++    orch = _orch(db, session_id, usecase_id)
++    ok, message, result = orch.add_threat_scenario(body.model_dump(), name, scripted=False, usecase_id=usecase_id)
++    if not ok:
++        code = status.HTTP_409_CONFLICT if "awaiting approval" in message or "signed off" in message.lower() \
++            else status.HTTP_422_UNPROCESSABLE_ENTITY
++        raise HTTPException(code, message)
++    return {"message": message, "item_id": result["item_id"], "added_by": name}
++
++
+ class Rejection(BaseModel):
+     reason: str = Field(..., min_length=3, max_length=2000)
+ 
+diff --git a/app/orchestrator/downstream.py b/app/orchestrator/downstream.py
+index 68d3b2f..9ccb090 100644
+--- a/app/orchestrator/downstream.py
++++ b/app/orchestrator/downstream.py
+@@ -567,7 +567,9 @@ class DownstreamSteps:
+                         artefact_type=cfg.artefact_type, artefact_id=row.id, commit=False)
+             for d in decisions:
+                 reassessed = d.get("action") == "risk_reassess"
+-                event = "risk_reassessed" if reassessed else ("human_approval" if d["approved"] else "human_rejection")
++                added = d.get("action") == "threat_add"
++                event = ("risk_reassessed" if reassessed else "threat_added" if added
++                         else "human_approval" if d["approved"] else "human_rejection")
+                 detail = {"level": "item", "usecase_id": uc, "item_id": d.get("item_id"),
+                           "team2_tid": d.get("team2_tid"), "action": d["action"], "reason": d.get("reason"),
+                           "version": row.version, "scripted": scripted, "identity_checked": False}
+@@ -590,6 +592,42 @@ class DownstreamSteps:
+         return True, (f"{len(decisions)} item decision(s) recorded as version {row.version}"
+                       + (f"; {still} item(s) still undecided." if still else ".")), self.state
+ 
++    def add_threat_scenario(self, fields: dict, decided_by: str, scripted: bool,
++                            usecase_id: Optional[str] = None) -> tuple[bool, str, Any]:
++        """A reviewer adds a threat to the use case's pending Threat artefact (new version, one audit entry).
++
++        Allowed only while the Threat step is awaiting approval. The new threat starts as pending and is decided
++        like the others; Risk and Compliance have not run yet, so nothing downstream is out of date.
++        """
++        from app.orchestrator.orchestrator import _STEPS
++
++        ok, message = self._use(usecase_id)
++        if not ok:
++            return False, message, self.state
++        locked = self.signoff_lock("threat")
++        if locked:
++            return False, locked, self.state
++        team2()
++        from agents.team2_contract import add_threat
++
++        status = self._agent_state(_STEPS["threat"]).status
++        status = getattr(status, "value", status)
++        if status != add_threat.AWAITING:
++            return False, add_threat.NOT_AWAITING, self.state
++        content = self._current_content("threat")
++        asset_row, diagram_row = self._approved("asset"), self._approved("modelling")
++        if content is None or asset_row is None:
++            return False, "There is no pending Threat artefact or no approved asset table for this use case.", self.state
++        try:
++            decided, entry = add_threat.add_threat_scenario(
++                content, assets=asset_row.content_json or {}, usecase_id=self.state.track().usecase_id,
++                step_status=status, diagrams=(diagram_row.content_json if diagram_row is not None else {}),
++                versions={"asset": asset_row.version}, reviewer=decided_by, scripted=scripted, **fields)
++        except add_threat.AddThreatError as exc:
++            return False, str(exc), self.state
++        ok, message, state = self.record_item_decisions("threat", decided, [entry], decided_by, scripted, usecase_id)
++        return ok, (f"Threat {entry['item_id']} added as a new pending item. " + message) if ok else message, entry
++
+     def pending_items(self, step: str) -> int:
+         """Items of the step's current artefact that nobody has decided yet (0 for trace)."""
+         if step not in ITEM_STEPS:
+diff --git a/frontend/css/screens/pipeline.css b/frontend/css/screens/pipeline.css
+index 0f82728..510057c 100644
+--- a/frontend/css/screens/pipeline.css
++++ b/frontend/css/screens/pipeline.css
+@@ -129,3 +129,6 @@ ol.tl li.decision-script { box-shadow: inset 2px 0 0 var(--notice-border); }
+ .dg-wrap > p { color: #6b7280; margin: 0; }
+ .dg-wrap.is-drawn > svg { display: block; max-width: none; height: auto; margin: 0 auto; }
+ .dg-wrap .notice { margin: 0; }
++
++.add-threat { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); margin: 0 0 var(--s3); }
++.tag.added { white-space: nowrap; }
+diff --git a/frontend/js/artefacts.js b/frontend/js/artefacts.js
+index 7941fee..5e07656 100644
+--- a/frontend/js/artefacts.js
++++ b/frontend/js/artefacts.js
+@@ -215,15 +215,18 @@ function threats(content, ctl) {
+   const reject = (r) => askReject(ctl, r.id, `threat ${r.id}`);
+   const panel = (r, refresh) => h('div', { class: 'stack' },
+     h('p', { class: 'cell-main' }, r.scenario),
++    byReviewer(r) ? section('Why the reviewer added this threat', `Added by ${approverText(r.added_by) || 'a reviewer'} on ${String(r.added_at || '').slice(0, 10)}. It was not produced by the agent and has no catalogue pattern.`,
++      h('blockquote', { class: 'quote' }, r.applicability_reason || 'No reason was given.'),
++      h('p', { class: 'small faint' }, `For ${assetList(r.asset_ids, names) || 'the asset'}, property ${r.property || 'not stated'}, ${(r.stride || []).map((s) => strideNames[s] || s).join(', ')}.`)) :
+     section('Why this threat', 'Why the agent chose this attack pattern for this asset and property.',
+       h('blockquote', { class: 'quote' }, r.applicability_reason || 'The agent gave no reason.'),
+       h('p', { class: 'small faint' }, `Pattern ${r.kb_reference || 'unknown'}${r.matched_pattern && r.matched_pattern !== r.kb_reference ? ` (matched ${r.matched_pattern})` : ''} for ${assetList(r.asset_ids, names) || 'the asset'}, ${(r.stride || []).map((s) => strideNames[s] || s).join(', ') || 'no STRIDE class'}. A cited pattern is a pointer to confirm, not proof that the threat fits.`)),
+     section('Catalogue entry', null, kv({ ...r, attack_vector: r.attack_vector }, ['attack_vector', 'citation', 'kb_reference'])),
+     section('Details', null, kv({ ...r, stride: (r.stride || []).map((s) => `${s} ${strideNames[s] || ''}`), assets: assetList(r.asset_ids, names), confidence: typeof r.confidence === 'number' ? `${Math.round(r.confidence * 100)}%` : r.confidence, threat_key: r.team2_tid },
+-      ['stride', 'assets', 'confidence', 'kb_snapshot_version', 'threat_key'])),
++      byReviewer(r) ? ['stride', 'assets', 'property', 'source', 'added_by', 'threat_key'] : ['stride', 'assets', 'confidence', 'kb_snapshot_version', 'threat_key'])),
+     r.decided_by ? notice('info', `Decided by ${approverText(r.decided_by)}: ${r.item_status}${r.decision_reason ? `. ${r.decision_reason}` : ''}`) : null,
+     ctl.decidable && PENDING.includes(r.item_status) ? decideButtons(ctl, r, r.id, `threat ${r.id}`, { accept: () => accept(r) }, refresh) : null);
+-  return h('div', {}, summary(rows, (r) => r.item_status, ctl, (r) => r.id, 'threats'),
++  return h('div', {}, addThreatBar(ctl, content), summary(rows, (r) => r.item_status, ctl, (r) => r.id, 'threats'),
+     content.coverage_gaps && content.coverage_gaps.length ? notice('info', `${content.coverage_gaps.length} coverage gaps reported by the agent (see the JSON below).`) : null,
+     itemScreen({
+       rows, ctl, caption: 'Threats', idOf: (r) => r.id, statusOf: (r) => r.item_status, title: (r) => `${r.id} ${r.stride_category || ''}`, panel,
+@@ -232,7 +235,7 @@ function threats(content, ctl) {
+       columns: [
+         { key: 'id', label: 'Id', nowrap: true, sort: (r) => Number(String(r.id).slice(1)), render: (r) => h('span', { class: 'cell-id' }, r.id) },
+         { key: 'stride', label: 'STRIDE', render: (r) => (r.stride || []).join(' '), nowrap: true },
+-        { key: 'scenario', label: 'Threat scenario', render: (r) => h('div', {}, h('div', { class: 'cell-main' }, r.scenario), h('div', { class: 'cell-sub' }, `via ${r.attack_vector || 'unknown'}`)) },
++        { key: 'scenario', label: 'Threat scenario', render: (r) => h('div', {}, h('div', { class: 'cell-main' }, r.title ? `${r.title}: ${r.scenario}` : r.scenario), h('div', { class: 'cell-sub' }, byReviewer(r) ? h('span', { class: 'tag added' }, 'Added by reviewer') : `via ${r.attack_vector || 'unknown'}`)) },
+         { key: 'assets', label: 'Assets', sort: (r) => assetList(r.asset_ids, names), render: (r) => h('div', { class: 'cell-sub' }, assetList(r.asset_ids, names)) },
+         { key: 'kb_reference', label: 'Knowledge base', nowrap: true, render: (r) => h('span', { class: 'mono' }, r.kb_reference || '') },
+         { key: 'confidence', label: 'Confidence', r: true, render: (r) => meter(r.confidence) },
+@@ -241,6 +244,69 @@ function threats(content, ctl) {
+     }));
+ }
+ 
++const byReviewer = (r) => String(r.source || '').startsWith('expert');
++const NOT_AWAITING = 'A threat can be added only while the Threat step is awaiting approval. To add a threat now, send the step back for review first.';
++const PROPS = { confidentiality: 'C', integrity: 'I', availability: 'A', authenticity: 'Auth' };
++// the properties an asset requires: the stated verdict, else whether its attribute list holds the letter
++function requiredProps(a) {
++  const stated = a.security_attributes && !Array.isArray(a.security_attributes) ? a.security_attributes : {};
++  const letters = (a.attributes || []).map((x) => (typeof x === 'string' ? x : x.attribute || x.name));
++  return Object.keys(PROPS).filter((p) => (stated[p] === null || stated[p] === undefined ? letters.includes(PROPS[p]) : Boolean(stated[p])));
++}
++const STRIDE_BY_PROP = { confidentiality: 'InformationDisclosure', integrity: 'Tampering', availability: 'DenialOfService', authenticity: 'Spoofing' };
++const STRIDE_OPTIONS = [['Spoofing', 'Spoofing'], ['Tampering', 'Tampering'], ['Repudiation', 'Repudiation'], ['InformationDisclosure', 'Information disclosure'], ['DenialOfService', 'Denial of service'], ['ElevationOfPrivilege', 'Elevation of privilege']];
++
++function addThreatBar(ctl, content) {
++  if (ctl.step !== 'threat') return null;
++  const gaps = (content.coverage_gaps || []).length; const none = (content.uncovered_assets || []).length;
++  const btn = h('button', { class: 'btn', type: 'button', disabled: !ctl.canAddThreat, title: ctl.canAddThreat ? null : NOT_AWAITING,
++    onclick: () => addThreatDialog(ctl) }, icon('plus'), 'Add threat scenario');
++  return h('div', { class: 'add-threat' }, btn,
++    h('span', { class: 'small muted' }, ctl.canAddThreat
++      ? `Write a threat the agent did not find.${none ? ` ${none} asset${none === 1 ? ' has' : 's have'} no threat yet.` : ''}${gaps ? ` ${gaps} required properties are not covered.` : ''}`
++      : NOT_AWAITING));
++}
++
++function addThreatDialog(ctl) {
++  const assets = (ctl.assetRows || []).filter((a) => requiredProps(a).length);
++  const dlg = h('dialog', { 'aria-labelledby': 'at-title' });
++  const msg = h('div', { 'aria-live': 'assertive' });
++  const close = () => { dlg.close(); dlg.remove(); };
++  if (!assets.length) {
++    dlg.append(h('h2', { id: 'at-title' }, 'Add threat scenario'), notice('info', 'This use case has no asset with a required property.'),
++      h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', onclick: close }, 'Close')));
++    document.body.append(dlg); dlg.showModal(); return;
++  }
++  const asset = selectBox({ id: 'at-asset', label: 'Asset', value: assets[0].id, options: assets.map((a) => ({ value: a.id, label: `${a.id} ${a.name}` })), onChange: () => fillProps() });
++  const prop = selectBox({ id: 'at-prop', label: 'Required property', value: '', options: [{ value: '', label: '' }], onChange: (p) => { cat.querySelector('select').value = STRIDE_BY_PROP[p] || 'Tampering'; } });
++  const cat = selectBox({ id: 'at-cat', label: 'STRIDE category', value: 'Tampering', options: STRIDE_OPTIONS.map(([v, l]) => ({ value: v, label: l })), onChange: () => {} });
++  function fillProps() {
++    const a = assets.find((x) => x.id === asset.querySelector('select').value);
++    const sel = prop.querySelector('select'); sel.replaceChildren(...requiredProps(a).map((p) => h('option', { value: p }, p)));
++    cat.querySelector('select').value = STRIDE_BY_PROP[sel.value] || 'Tampering';
++  }
++  fillProps();
++  const title = h('input', { type: 'text', id: 'at-name', required: true, minlength: '3', maxlength: '160', placeholder: 'A short name for the threat' });
++  const what = h('textarea', { id: 'at-what', required: true, minlength: '10', maxlength: '2000' });
++  const why = h('textarea', { id: 'at-why', required: true, minlength: '3', maxlength: '1000' });
++  const send = h('button', { class: 'btn primary', type: 'submit' }, 'Add threat scenario');
++  dlg.append(h('form', { onsubmit: async (e) => {
++    e.preventDefault(); clear(msg); send.classList.add('loading'); send.disabled = true;
++    try {
++      await ctl.addThreat({ asset_id: asset.querySelector('select').value, property: prop.querySelector('select').value, stride_category: cat.querySelector('select').value,
++        title: title.value.trim(), description: what.value.trim(), reason: why.value.trim() });
++      close();
++    } catch (err) { send.classList.remove('loading'); send.disabled = false; msg.append(notice('error', h('p', {}, err.message))); }
++  } },
++  h('h2', { id: 'at-title' }, 'Add threat scenario'),
++  h('p', { class: 'muted' }, 'It is added to this use case as a new item that you decide like the others, and recorded with your name. Risk and compliance are worked out after the threats are approved.'),
++  field('Asset', asset, null, 'at-asset'), field('Required property', prop, 'Only the properties this asset requires.', 'at-prop'), field('STRIDE category', cat, null, 'at-cat'),
++  field('Title', title, null, 'at-name'), field('Description or attack path', what, 'How the attack would happen.', 'at-what'), field('Why it applies', why, 'Kept with the threat and in the audit trail.', 'at-why'),
++  msg, h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', onclick: close }, 'Cancel'), send)));
++  dlg.addEventListener('cancel', (e) => { e.preventDefault(); close(); });
++  document.body.append(dlg); dlg.showModal(); title.focus();
++}
++
+ function summary(rows, statusOf, ctl, idOf, noun) {
+   const c = { approved: 0, rejected: 0, open: 0, mine: 0 };
+   for (const r of rows) {
+diff --git a/frontend/js/views/step.js b/frontend/js/views/step.js
+index 6340a0a..592ee65 100644
+--- a/frontend/js/views/step.js
++++ b/frontend/js/views/step.js
+@@ -186,11 +186,12 @@ export default async function render(root, ctx) {
+   // ---------------------------------------------------------------- content
+   if (!art) { root.append(h('div', { class: 'empty' }, h('h3', {}, 'No output yet'), h('p', {}, d.runnable ? 'Run the agent to produce a draft.' : 'The elicitation tool produces this step.'))); return; }
+   let names = {};
++  const assetRows = [];
+   const threats = {};
+   if (['threat', 'risk', 'compliance', 'requirement'].includes(step)) {
+     try {
+       const a = await get(`${sessionPath(sid)}/steps/asset`, { query: { usecase_id: uc } });
+-      for (const x of (a.artefact && a.artefact.content.assets) || []) names[x.id] = x.name;
++      for (const x of (a.artefact && a.artefact.content.assets) || []) { names[x.id] = x.name; assetRows.push(x); }
+     } catch { names = {}; }
+   }
+   if (step === 'requirement') {
+@@ -209,6 +210,14 @@ export default async function render(root, ctx) {
+     rules: () => (tables.rules = tables.rules || get('/api/v1/pipeline/rules')),
+     reassess: (body) => post(`${sessionPath(sid)}/steps/risk/reassess`, body, { query: { usecase_id: uc } }),
+     reload: () => ctx.rerender(),
++    assetRows,
++    canAddThreat: step === 'threat' && decidable,
++    addThreat: async (body) => {
++      if (needName()) throw new Error('Enter your name on the Sessions screen first.');
++      if (dec.size()) throw new Error('Record your decisions first (button above the table): adding a threat saves a new version.');
++      const r = await post(`${sessionPath(sid)}/steps/threat/scenarios`, body, { query: { usecase_id: uc } });
++      toast(r.message); refreshChain(); ctx.rerender();
++    },
+   };
+   const content = art.content || {};
+   const view = RENDER[step] ? await RENDER[step](content, ctl, art) : null;
+diff --git a/frontend/js/views/timeline.js b/frontend/js/views/timeline.js
+index 0e3a7c9..309a6df 100644
+--- a/frontend/js/views/timeline.js
++++ b/frontend/js/views/timeline.js
+@@ -13,14 +13,14 @@ const EVENT = {
+   session_created: 'Session created', elicitation_started: 'Questions started', clarification_asked: 'Question asked',
+   clarification_answered: 'Engineer answered', elicitation_finalised: 'Questions finished', agent_started: 'Agent started',
+   agent_output: 'Agent wrote a draft', artefact_versioned: 'New version (item decisions)', human_approval: 'Approved',
+-  human_rejection: 'Rejected', risk_reassessed: 'Risk re-rated', usecases_discovered: 'Use cases found', usecase_complete: 'Use case handed over',
++  human_rejection: 'Rejected', risk_reassessed: 'Risk re-rated', threat_added: 'Threat added', usecases_discovered: 'Use cases found', usecase_complete: 'Use case handed over',
+   pipeline_complete: 'System model handed over', tara_complete: 'TARA complete', revert: 'Reverted', tara_signoff: 'Report signed off',
+ };
+ const TEAM_TONE = { 1: 'neutral', 2: 'warn', 3: 'accent' };
+ const STAGE = { 1: 'System model', 2: 'Threat, risk, compliance', 3: 'Requirements and audit' };
+ const stepOf = (e) => STEP_OF[e.artefact_type] || e.artefact_type || '';
+ const ucOf = (e) => (e.detail && e.detail.usecase_id) || '';
+-const isDecision = (e) => ['human_approval', 'human_rejection', 'risk_reassessed', 'tara_signoff'].includes(e.event_type);
++const isDecision = (e) => ['human_approval', 'human_rejection', 'risk_reassessed', 'threat_added', 'tara_signoff'].includes(e.event_type);
+ const isMachine = (e) => /agent|driver|orchestrator|system|elicit/i.test(e.actor || '') && !isScripted(e.actor);
+ 
+ // Team 1's stored text has some UTF-8 read as Latin-1 ("â€”" for "—"); shown as meant.
+@@ -67,6 +67,10 @@ export function detailOf(e) {
+       const side = (x) => (x && typeof x === 'object' ? (x.risk || x.risk_level || x.effective_risk || JSON.stringify(x)) : x);
+       return fix(`${d.item_id} re-rated${ch.from || ch.to ? ` from ${side(ch.from)} to ${side(ch.to)}` : ''}${d.reason ? `: ${d.reason}` : ''} (treatment to be decided again)`);
+     }
++    case 'threat_added': {
++      const a = (d.change || {}).added || {};
++      return fix(`${d.item_id} added by ${a.added_by || 'a reviewer'} for ${a.asset_id || ''} (${a.property || ''}, ${a.stride_category || ''})${d.reason ? `: ${d.reason}` : ''}${d.team2_tid ? ` · threat id ${d.team2_tid}` : ''}${d.identity_checked === false ? ' (name not verified)' : ''}`);
++    }
+     case 'revert': return fix(`reverted${d.reason ? `: ${d.reason}` : ''}`);
+     case 'tara_signoff': {
+       const od = d.orphan_decisions || [];
+diff --git a/trc_agents/agents/team2_contract/add_threat.py b/trc_agents/agents/team2_contract/add_threat.py
+new file mode 100644
+index 0000000..ae75643
+--- /dev/null
++++ b/trc_agents/agents/team2_contract/add_threat.py
+@@ -0,0 +1,225 @@
++# ruff: noqa: E501
++"""A human reviewer adds a threat scenario to a Threat artefact that is awaiting approval.
++
++The function is pure: it takes the current content of the use case's Threat artefact and the approved
++asset table, and returns the new content and one audit decision. Nothing is written here; the caller
++saves the new content as a new version (the same way it saves the reviewer's other item decisions).
++
++What it does, and what it never does:
++
++* It checks the asset (by use case *and* asset id, because asset ids repeat across use cases), that the
++  property is one the asset requires, that the STRIDE category is one of the six, the texts, and that the
++  scenario is not a duplicate of one already listed.
++* It gives the scenario the next stable number ``T<n>``: one more than the highest number ever used in
++  this artefact (rejected threats keep their number). Existing numbers never change.
++* The new threat is marked ``source = "expert (added by reviewer)"``, carries the reviewer's name and the
++  fact that the name is not verified, and starts as ``pending``: the reviewer decides it like any other
++  threat before the step is approved.
++* It closes the coverage gap for that asset and property, and removes the asset from ``uncovered_assets``
++  because the asset now has a threat.
++* Every existing threat is returned unchanged.
++"""
++
++from __future__ import annotations
++
++import copy
++import re
++import uuid
++from datetime import UTC, datetime
++from typing import Any
++
++from agents.team2_contract.agents import asset_models
++from agents.threat_agent.coverage import PROPERTY_STRIDE
++from scrp.team_export import STRIDE_LETTER
++
++ADDED_SOURCE = "expert (added by reviewer)"
++EXPERT_REFERENCE = "EXPERT-ADDED"
++STRIDE_CATEGORIES = tuple(STRIDE_LETTER)
++PROPERTIES = tuple(PROPERTY_STRIDE)
++AWAITING = "awaiting_approval"
++NOT_AWAITING = (
++    "A threat can be added only while the Threat step is awaiting approval. "
++    "To add a threat now, send the step back for review first."
++)
++ACTION = "threat_add"
++
++
++class AddThreatError(ValueError):
++    """The scenario cannot be added; the message says what to correct."""
++
++
++def _text(value: object, label: str, minimum: int, maximum: int) -> str:
++    text = " ".join(str(value or "").split())
++    if len(text) < minimum:
++        raise AddThreatError(f"{label} needs at least {minimum} characters")
++    if len(text) > maximum:
++        raise AddThreatError(f"{label} can have at most {maximum} characters")
++    return text
++
++
++def _norm(text: str) -> str:
++    return re.sub(r"[^a-z0-9]+", " ", text.lower()).strip()
++
++
++def next_number(threats: list[dict[str, Any]]) -> str:
++    """``T<n>`` one above the highest number in the list (a rejected threat keeps its number)."""
++    highest = 0
++    for item in threats:
++        number = str(item.get("id", ""))
++        if number.startswith("T") and number[1:].isdigit():
++            highest = max(highest, int(number[1:]))
++    return f"T{highest + 1}"
++
++
++def required_properties(
++    assets: dict[str, Any],
++    diagrams: dict[str, Any] | None,
++    versions: dict[str, int] | None,
++) -> dict[str, tuple[str, list[str]]]:
++    """``{asset_id: (name, [required properties])}`` of the approved asset table of one use case."""
++    out: dict[str, tuple[str, list[str]]] = {}
++    for model in asset_models(assets, diagrams or {}, versions):
++        flags = model.security_attributes
++        out[model.asset_id] = (model.name, [p for p in PROPERTIES if getattr(flags, p)])
++    return out
++
++
++def add_threat_scenario(
++    content: dict[str, Any],
++    *,
++    assets: dict[str, Any],
++    usecase_id: str,
++    asset_id: str,
++    property: str,
++    stride_category: str,
++    title: str,
++    description: str,
++    reason: str,
++    reviewer: str,
++    step_status: str,
++    diagrams: dict[str, Any] | None = None,
++    versions: dict[str, int] | None = None,
++    scripted: bool = False,
++    new_tid: str | None = None,
++    now: datetime | None = None,
++) -> tuple[dict[str, Any], dict[str, Any]]:
++    """``(new content, audit decision)``. Raises ``AddThreatError`` with a message for the reviewer.
++
++    ``assets`` is the approved asset table of ``usecase_id``; ``step_status`` is the Threat step's
++    status for that use case (only ``awaiting_approval`` allows an addition).
++    """
++    if step_status != AWAITING:
++        raise AddThreatError(NOT_AWAITING)
++    if str(content.get("usecase_id") or "") != str(usecase_id):
++        raise AddThreatError(
++            f"this Threat artefact belongs to use case {content.get('usecase_id')}, not {usecase_id}"
++        )
++    known = required_properties(assets, diagrams, versions)
++    if asset_id not in known:
++        raise AddThreatError(f"asset {asset_id} is not in the asset table of use case {usecase_id}")
++    asset_name, required = known[asset_id]
++    if property not in PROPERTIES:
++        raise AddThreatError(f"property must be one of {', '.join(PROPERTIES)}")
++    if property not in required:
++        raise AddThreatError(
++            f"{asset_name} ({asset_id}) does not require {property}"
++            + (f"; it requires {', '.join(required)}" if required else "; it has no required property")
++        )
++    if stride_category not in STRIDE_CATEGORIES:
++        raise AddThreatError(f"STRIDE category must be one of {', '.join(STRIDE_CATEGORIES)}")
++    title = _text(title, "the title", 3, 160)
++    description = _text(description, "the description", 10, 2000)
++    reason = _text(reason, "the reason", 3, 1000)
++    reviewer = _text(reviewer, "the reviewer name", 1, 200)
++
++    threats = list(content.get("threats") or [])
++    for item in threats:
++        if item.get("item_status") == "rejected" or asset_id not in (item.get("asset_ids") or []):
++            continue
++        same_text = _norm(str(item.get("scenario") or "")) == _norm(description) or (
++            item.get("title") and _norm(str(item["title"])) == _norm(title)
++        )
++        if item.get("stride_category") == stride_category and same_text:
++            raise AddThreatError(
++                f"{item.get('id')} already describes this scenario for {asset_id} "
++                f"({stride_category}); edit the decision on {item.get('id')} instead"
++            )
++
++    stamp = (now or datetime.now(UTC)).isoformat()
++    number = next_number(threats)
++    tid = new_tid or f"THR-EXP-{uuid.uuid4().hex[:8].upper()}"
++    provenance = content.get("provenance") or {}
++    item = {
++        "id": number,
++        "title": title,
++        "scenario": description,
++        "asset_ids": [asset_id],
++        "stride": [STRIDE_LETTER[stride_category]],
++        "stride_category": stride_category,
++        "property": property,
++        "attack_vector": description,
++        "references": [{"source": "Expert", "reference_id": EXPERT_REFERENCE}],
++        "kb_reference": EXPERT_REFERENCE,
++        "matched_pattern": EXPERT_REFERENCE,
++        "citation": "Added by the reviewer",
++        "applicability_reason": reason,
++        "team2_tid": tid,
++        "confidence": None,
++        "validation_status": "expert_added",
++        "engine_status": "pending_test",
++        "kb_snapshot_version": provenance.get("kb_snapshot_version"),
++        "run_id": content.get("run_id"),
++        "project_id": content.get("project_id"),
++        "use_case_id": usecase_id,
++        "asset_version": None if content.get("asset_version") is None else str(content["asset_version"]),
++        "created_at": stamp,
++        "item_status": "pending",
++        # who wrote it: the name is the one typed on the screen, and it is not verified
++        "source": ADDED_SOURCE,
++        "added_by": reviewer,
++        "added_at": stamp,
++        "identity_checked": False,
++        "scripted": scripted,
++    }
++
++    decided = copy.deepcopy(content)
++    decided["threats"] = [*decided.get("threats", []), item]
++
++    gaps = decided.get("coverage_gaps")
++    closed = None
++    if isinstance(gaps, list):
++        keep = []
++        for gap in gaps:
++            if gap.get("asset_id") == asset_id and gap.get("property") == property and closed is None:
++                closed = gap
++            else:
++                keep.append(gap)
++        decided["coverage_gaps"] = keep
++    uncovered = decided.get("uncovered_assets")
++    removed_uncovered = None
++    if isinstance(uncovered, list):
++        removed_uncovered = next((u for u in uncovered if u.get("asset_id") == asset_id), None)
++        decided["uncovered_assets"] = [u for u in uncovered if u.get("asset_id") != asset_id]
++
++    entry = {
++        "item_id": number,
++        "team2_tid": tid,
++        "action": ACTION,
++        "reason": reason,
++        "approved": False,
++        "change": {
++            "added": {
++                "asset_id": asset_id,
++                "property": property,
++                "stride_category": stride_category,
++                "title": title,
++                "source": ADDED_SOURCE,
++                "added_by": reviewer,
++                "identity_checked": False,
++                "scripted": scripted,
++            },
++            "coverage_gap_closed": closed,
++            "uncovered_asset_removed": removed_uncovered,
++        },
++    }
++    return decided, entry
+diff --git a/trc_agents/agents/team2_contract/schemas.py b/trc_agents/agents/team2_contract/schemas.py
+index a6e88e7..03961b0 100644
+--- a/trc_agents/agents/team2_contract/schemas.py
++++ b/trc_agents/agents/team2_contract/schemas.py
+@@ -156,6 +156,14 @@ class ThreatItem(BaseModel):
+     decided_by: str | None = None
+     decided_at: datetime | None = None
+     decision_reason: str | None = None
++    # only on a threat a reviewer added (see ``add_threat``); absent on the agent's own threats
++    title: str | None = None
++    property: str | None = None
++    source: str | None = None
++    added_by: str | None = None
++    added_at: datetime | None = None
++    identity_checked: bool | None = None
++    scripted: bool | None = None
+ 
+     @classmethod
+     def from_scenario(cls, scenario: ThreatScenario, number: str) -> ThreatItem:

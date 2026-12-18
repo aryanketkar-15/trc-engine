@@ -48,6 +48,16 @@ By default `audit_meta()` holds only a SHA-256 digest of each prompt, so nothing
 
 The stored text is redacted the same way as the prompt the model receives, and `sha256` is the hash of exactly the stored `system`, a newline and `user`, so a reader can check them. The keys sit only in the audit meta (`agent_output` entries), never in the artefact payload, so the payload is the same with the switch on or off. Saved runs and databases are not touched. Size: roughly 10 KB of text per Threat call, so a use case adds a few hundred KB to its `agent_output` entry; leave the switch off unless an audit needs the text.
 
+## A reviewer adds a threat
+
+`agents.team2_contract.add_threat.add_threat_scenario(content, *, assets, usecase_id, asset_id, property, stride_category, title, description, reason, reviewer, step_status, ...)` returns `(new content, audit decision)` and writes nothing itself; the caller saves the new content as a new version.
+
+- Allowed only while the Threat step is awaiting approval (`step_status == "awaiting_approval"`). Otherwise it raises `AddThreatError("A threat can be added only while the Threat step is awaiting approval. To add a threat now, send the step back for review first.")`.
+- Checks: the asset is in the approved asset table of that use case (asset ids repeat across use cases, so the pair is always use case and asset id), the property is one the asset requires, the category is one of the six STRIDE categories, the texts are long enough, and the scenario is not a duplicate (same asset, same category, same text or title as a threat that is not rejected).
+- The new item gets the next number `T<n>` (one above the highest ever used; a rejected threat keeps its number, no existing number changes), `source` "expert (added by reviewer)", the reviewer's name with `identity_checked` false, and starts as `pending` ("to decide"): the reviewer decides it like any other threat before the step is approved.
+- It closes the `coverage_gaps` entry for that asset and property and removes the asset from `uncovered_assets`. Every existing threat is returned unchanged. The audit decision has `action` "threat_add" and carries the reason and what changed.
+- Risk and Compliance read only approved threats and run after the Threat step is approved, so nothing downstream needs a re-run when a threat is added before approval.
+
 ## Helpers for a screen that explains a result
 
 These are plain functions (no database, no model, nothing written). They use the same rating tables and rule base as the agents.

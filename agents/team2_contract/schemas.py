@@ -156,6 +156,14 @@ class ThreatItem(BaseModel):
     decided_by: str | None = None
     decided_at: datetime | None = None
     decision_reason: str | None = None
+    # only on a threat a reviewer added (see ``add_threat``); absent on the agent's own threats
+    title: str | None = None
+    property: str | None = None
+    source: str | None = None
+    added_by: str | None = None
+    added_at: datetime | None = None
+    identity_checked: bool | None = None
+    scripted: bool | None = None
 
     @classmethod
     def from_scenario(cls, scenario: ThreatScenario, number: str) -> ThreatItem:

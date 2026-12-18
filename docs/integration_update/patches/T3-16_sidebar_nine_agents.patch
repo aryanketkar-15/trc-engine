@@ -1,0 +1,13 @@
+diff --git a/frontend/js/shell.js b/frontend/js/shell.js
+index e5ca8d4..3fc3cbb 100644
+--- a/frontend/js/shell.js
++++ b/frontend/js/shell.js
+@@ -102,7 +102,7 @@ export function drawSidebar(active, ucInfo = null, overview = null) {
+   };
+   bar.append(
+     h('div', { class: 'brand' }, h('span', { class: 'brand-mark' }, icon('shield', 32)),
+-      h('div', { class: 'brand-name' }, 'TARA Pipeline', h('span', {}, 'Ten agents'))),
++      h('div', { class: 'brand-name' }, 'TARA Pipeline', h('span', {}, 'Nine agents'))),
+     h('nav', { class: 'nav', 'aria-label': 'Screens' },
+       h('div', { class: 'nav-group' }, h('div', { class: 'nav-label' }, 'OVERVIEW'),
+         ROUTES.filter((r) => r.group === 'Overview').map((r) => link(r.id, `#/${r.id}`, r.icon, r.label))),
