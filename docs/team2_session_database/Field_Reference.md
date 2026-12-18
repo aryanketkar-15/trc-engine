@@ -58,6 +58,8 @@ Upstream version keys (which approved version of the earlier artefact this one w
 
 Extra top-level keys: `asset_version` (int, null), `validator_retries` (int, null; null in the saved run, meaning the run did not report it), `validation_status` (string: `passed` or `escalated_after_retries`; `passed` in the saved run), `coverage_gaps` (list of `{asset_id, property, wanted_stride, ...}` or null: required asset and property pairs for which no retrieved pattern had a matching STRIDE hint, so no threat was generated; null means "not measured"), and `threats` (list).
 
+Runs made after 18 Dec 2026 also carry `uncovered_assets` (list; absent in the saved run): the assets that got no threat at all, each with `asset_id`, `name`, `missing_properties` and `reason`. A reader must treat the key as optional.
+
 One item of `threats` (29 keys, all present in all 85):
 
 | Field | Type | Meaning / allowed values |
@@ -186,6 +188,8 @@ Compliance items exist only for approved risks whose treatment is `Reduce`. With
 Defined in `agents/team2_contract/base.py` lines 106 to 121 and `store.py` line 135. Keys: `agent`, `prompt_template_version`, `llm_calls` (always); and, when the agent made model calls, `llm_attempts` (every try including retries), `redactions` (integer: items the engines removed), `personal_data_left_in_prompt` (integer). Compliance makes no call, so it carries the first three only.
 
 In the saved run these three newer keys are **not** present: the saved `agent_output` entries carry `agent`, `usecase_id`, `items`, `version`, `llm_calls`, `llm_seconds`, `confidence` in `detail_json`, and the provenance blocks have `llm_calls` and `llm_seconds` only. A reader must treat `llm_attempts`, `redactions` and `personal_data_left_in_prompt` as optional. Human decisions in the audit log (`human_approval`, `human_rejection`) carry `level`, `action`, `reason`, `item_id`, `scripted`, `team2_tid`, `decided_at`, `usecase_id`, `team2_entry_hash`; the sign-off entry per use case carries `items`, `version`, `identity_checked`.
+
+Optional keys, absent unless a switch is on: `prompt_texts` and `retrieved_kb` in `agent_output` entries. They appear only when the environment variable `TRC_AUDIT_STORE_PROMPT_TEXT` is set (default off) and hold the redacted prompt text of each model call (`purpose`, `sha256`, `system`, `user`) and the knowledge-base passages the Threat Agent retrieved (`asset_id`, `pattern_id`, `source`, `title`, `retrieval_score`, `stride_hint`, `used_in_a_prompt`, `description` for the patterns used). The saved run and every run made with the switch off do not have them; a reader must treat them as optional.
 
 ## 8. Check against the saved rows
 

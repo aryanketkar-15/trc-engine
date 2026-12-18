@@ -53,6 +53,11 @@ Checked: all nine apply in this order to a fresh copy of Integrated-Pipeline (`d
 ## Expected result (measured earlier on the patched copy, one full run, not repeated for this note)
 85 threats (32 / 27 / 26) on 53 of 55 assets, 87 coverage gaps, 85 risks, 85 compliance records with the standard's quotation, `personal_data_left_in_prompt` 0, audit chain intact, no team names on screen. Ratings and wording can differ a little between runs because a model is used.
 
+## Later additions (all optional for readers, no change to the expected counts)
+- **`uncovered_assets` (new optional key in the Threat payload):** assets that got no threat at all, each with `asset_id`, `name`, `missing_properties` and a `reason` (no retrieved pattern carries a STRIDE hint that matches a required property). It is a gap record for a person to decide on, not a finding that the asset is safe. In the demo session UC-03 lists AS-1 and AS-2. It is absent when `coverage=False`, and absent in saved runs.
+- **Redactor:** a long retrieval score such as `0.7886752572260876` is no longer masked as a phone number (`common/pii_redaction.py`). A new run's prompts can therefore differ slightly from earlier runs, and the stored prompt digest is now the digest of the text the model actually received.
+- **Optional switch `TRC_AUDIT_STORE_PROMPT_TEXT` (off by default):** set to `1`, `true`, `yes` or `on` to keep the redacted prompt text (`prompt_texts`) and the retrieved knowledge-base passages (`retrieved_kb`, Threat Agent) in the `agent_output` audit meta. Redacted like the prompt the model receives, never in the artefact payload, and nothing extra is stored while it is off. Details: `docs/Team2_Session_Contract.md` and `docs/team2_session_database/Field_Reference.md`.
+
 ## Open points
 - **Reject and send back on an approved step returns 409** (patch idea T3-04): needs a decision and a fix by Team 1.
 - **A killed server leaves a step stuck** (T1-05): Team 1.

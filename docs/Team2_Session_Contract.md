@@ -30,12 +30,23 @@ Optional arguments that change what an agent returns:
 
 | Agent | Argument | Default | Meaning |
 |---|---|---|---|
-| `threat_agent` | `coverage` | `True` | One attack path for every required (asset, property) pair that has a retrieved candidate whose STRIDE hint matches the property (confidentiality: InformationDisclosure, integrity: Tampering, availability: DenialOfService, authenticity: Spoofing). Pairs with no such candidate are not turned into threats: they are written to `coverage_gaps` in the payload as `{"asset_id", "property", "wanted_stride"}`, so a missing threat is not read as "the asset is safe". There is no fixed number of threats per asset or per use case in this mode, and `max_paths` is ignored. This is the selection the stand-alone pipeline and the published results use. |
+| `threat_agent` | `coverage` | `True` | One attack path for every required (asset, property) pair that has a retrieved candidate whose STRIDE hint matches the property (confidentiality: InformationDisclosure, integrity: Tampering, availability: DenialOfService, authenticity: Spoofing). Pairs with no such candidate are not turned into threats: they are written to `coverage_gaps` in the payload as `{"asset_id", "property", "wanted_stride"}`, so a missing threat is not read as "the asset is safe". Assets that got no threat at all are also listed in `uncovered_assets` (`asset_id`, `name`, `missing_properties`, `reason`): they were analysed and no retrieved pattern carried a matching STRIDE hint, so a person decides what to do (add a pattern, add a threat by hand, or record that none applies). There is no fixed number of threats per asset or per use case in this mode, and `max_paths` is ignored. This is the selection the stand-alone pipeline and the published results use. |
 | `threat_agent` | `coverage=False` | | The old selection for stand-alone use: the best `max_paths` paths (default 12) taken in turn from each asset, with no property check and no `coverage_gaps` (`null`). A path can then be a threat on a property the asset does not require. |
 | `compliance_agent` | `quote_standard` | `True` | Attaches the standard's passage, word for word with its locator, to each record (`standards_quote`). No model is called. `quote_standard=False` leaves it out. |
 | `compliance_agent` | `explain_with_model` | not passed | Deprecated old name of `quote_standard`. It is ignored (it no longer turns the quotation off) and passing it emits a `DeprecationWarning`. |
 
-`personal_data_left_in_prompt` in `audit_meta()` counts personal data still found in a prompt; decimal numbers such as retrieval scores are not counted.
+`personal_data_left_in_prompt` in `audit_meta()` counts personal data still found in a prompt. Decimal numbers such as retrieval scores are neither masked nor counted (the phone pattern in `common/pii_redaction.py` no longer reads them as phone numbers), so the stored prompt digest is the digest of the text the model received.
+
+## Optional: keep the prompt text and the retrieved passages in the audit meta
+
+By default `audit_meta()` holds only a SHA-256 digest of each prompt, so nothing extra is stored. A switch turns on a fuller record for an audit that needs it:
+
+| Setting | Effect |
+|---|---|
+| environment variable `TRC_AUDIT_STORE_PROMPT_TEXT` set to `1`, `true`, `yes` or `on` (unset or anything else: off) | the audit meta also carries `prompt_texts` (per model call: `purpose`, `sha256`, `system`, `user`) and, for the Threat Agent, `retrieved_kb` (per retrieved pattern: `asset_id`, `pattern_id`, `source`, `title`, `retrieval_score`, `stride_hint`, `used_in_a_prompt`, and the `description` of the patterns that went into a prompt) |
+| `agent.store_prompt_text = True` or `False` on one agent | overrides the environment variable for that agent |
+
+The stored text is redacted the same way as the prompt the model receives, and `sha256` is the hash of exactly the stored `system`, a newline and `user`, so a reader can check them. The keys sit only in the audit meta (`agent_output` entries), never in the artefact payload, so the payload is the same with the switch on or off. Saved runs and databases are not touched. Size: roughly 10 KB of text per Threat call, so a use case adds a few hundred KB to its `agent_output` entry; leave the switch off unless an audit needs the text.
 
 ## Helpers for a screen that explains a result
 
