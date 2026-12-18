@@ -24,9 +24,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from agents.compliance_agent.engine import ComplianceRecord
 from agents.risk_agent.schemas import RiskAssessment
 from agents.threat_agent.schemas import EvidenceChain, ThreatScenario
-from scrp.team_export import STRIDE_LETTER, reference
+from scrp.team_export import SOURCE_NAME, STRIDE_LETTER, reference
 
-SOURCE = "Team 2 (TRC engine)"
+SOURCE = SOURCE_NAME
 ItemStatus = Literal["pending", "approved", "rejected", "edited"]
 
 

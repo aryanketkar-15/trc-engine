@@ -44,7 +44,7 @@ def _team1() -> SimpleNamespace:
         home = Path(os.environ.get("TEAM1_APP_PATH") or _DEFAULT_TEAM1)
         if not (home / "app").is_dir():
             raise Team1NotAvailableError(
-                f"Team 1's package was not found ({first}). Set TEAM1_APP_PATH to their repository folder."
+                f"The session database package was not found ({first}). Set TEAM1_APP_PATH to its folder."
             ) from first
         if str(home) not in sys.path:
             sys.path.insert(0, str(home))
@@ -53,7 +53,7 @@ def _team1() -> SimpleNamespace:
             from app.db import models
         except ModuleNotFoundError as second:
             raise Team1NotAvailableError(
-                f"Team 1's package needs a library that is not installed: {second}"
+                f"The session database package needs a library that is not installed: {second}"
             ) from second
     return SimpleNamespace(crud=t1crud, models=models)
 

@@ -5,7 +5,7 @@
     "Points per factor level: Common Criteria CEM:2022 R1, Table B.2 (calculation of attack potential)",
     "Feasibility levels from the point total: High 0-13, Medium 14-19, Low 20 and above (higher total means a harder attack)",
     "v2 adds the baseline rules (FB-*, IB-*), the treatment rules (TR-*) and the residual-risk rules (RR-*). The attack-feasibility points and risk matrix are unchanged from v1.",
-    "The project SRS (company document, p.7) names the treatment options Reduce, Share, Retain and Avoid and asks for a rationale per threat. The ISO/SAE 21434 text is not in our knowledge base, so no clause number is cited for the options.",
+    "The project SRS (project requirements document, p.7) names the treatment options Reduce, Share, Retain and Avoid and asks for a rationale per threat. The ISO/SAE 21434 text is not in our knowledge base, so no clause number is cited for the options.",
     "v3 (2026-12): the model's changes to the baseline follow an evidence table. Impact axes and the factors elapsed_time, expertise and knowledge cannot be changed by the model, because no field of the asset or threat record carries evidence for them (0 of 85 records in the Phase 6c measurement); the model's view is stored as a note, never as a rating. Window and equipment may move one step with a verbatim span of at least 4 words from a record field the baseline did not use."
   ],
   "impact_levels": [

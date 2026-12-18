@@ -26,6 +26,7 @@ from agents.risk_agent.schemas import (
     Treatment,
     TreatmentDecision,
 )
+from agents.team2_contract.schemas import SOURCE
 from agents.threat_agent.router import get_state_manager
 from scrp.router import router as scrs_router
 from scrp.state_manager import StateManager
@@ -154,6 +155,7 @@ class TestShapes:
         assert first["scenario"] and first["attack_vector"] == "BLE channel"
         assert second["references"] == [{"source": "ATT&CK", "reference_id": "T1078.001"}]
         assert first["team2_tid"] == "THR-A" and first["approved_by"] == "Dr. Gaikwad"
+        assert doc["_source"] == SOURCE and "Team" not in doc["_source"]
 
     def test_risks_use_the_effective_level_and_say_who_decided(self, tmp_path: Path) -> None:
         sm = StateManager(tmp_path / "s.json", actor="Dr. Gaikwad")

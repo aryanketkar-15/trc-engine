@@ -169,7 +169,7 @@ Compliance items exist only for approved risks whose treatment is `Reduce`. With
 
 | Field | Type | Meaning |
 |---|---|---|
-| `source` | string | `Team 2 (TRC engine)` |
+| `source` | string | `TRC engine (threat, risk and compliance agents)` (saved runs made before 18 Dec 2026 hold `Team 2 (TRC engine)`) |
 | `agent` | string | `threat_agent`, `risk_agent`, `compliance_agent` |
 | `prompt_template_version` | string | `v1.0.0` (Threat), `risk-suggest-v3` (Risk), `deterministic-rationale-v1` (Compliance) |
 | `llm_provider`, `llm_model` | string, null | `ollama`, `llama3.1:8b`; null for Compliance |

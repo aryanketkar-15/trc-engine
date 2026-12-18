@@ -20,6 +20,9 @@ from typing import Any
 
 from scrp.state_manager import StateManager
 
+#: The name written as the source of the export and of every artefact (shown in the saved JSON).
+SOURCE_NAME = "TRC engine (threat, risk and compliance agents)"
+
 STRIDE_LETTER = {
     "Spoofing": "S",
     "Tampering": "T",
@@ -280,7 +283,7 @@ def build_export(
         "session_id": session_id,
         "project_id": project,
         "usecase_id": use_case_id,
-        "_source": "Team 2 (TRC engine)",
+        "_source": SOURCE_NAME,
     }
     return {
         "threats": {**head, "asset_version": asset_version, "threats": threat_rows},

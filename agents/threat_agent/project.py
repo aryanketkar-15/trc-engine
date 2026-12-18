@@ -49,7 +49,8 @@ class UseCaseSpec(BaseModel):
             default_factory=list,
             description=(
                 "This use case's own asset list, for sources that number assets per use case "
-                "(Team 1's asset tables do). When given, it is used instead of the product's list."
+                "(the approved asset tables do). When given, it is used instead of the "
+                "product's list."
             ),
         ),
     ]
