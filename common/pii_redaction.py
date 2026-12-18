@@ -37,9 +37,12 @@ _EMAIL_PATTERN = re.compile(
 # - North American & international punctuated formats: e.g. 555-123-4567,
 #   (555) 123-4567, +1-555-123-4567, +44 20 7123 4567
 # - Raw 10-to-12 digit strings: e.g. 5551234567, +15551234567
+# A digit run that is part of a longer number or of a decimal (a retrieval score such as
+# 0.7886752572260876) is not a phone number: a match may not start inside a digit run or right
+# after a decimal point, and may not be followed by a decimal fraction.
 _PHONE_PATTERN = re.compile(
-    r"(?:(?:\+?\d{1,3}[-.\s]?)?\(?\d{2,4}\)?[-.\s]?\d{3,4}[-.\s]?\d{4}\b)|"
-    r"(?:\b\+?\d{10,12}\b)"
+    r"(?:(?<![\d.])(?:\+?\d{1,3}[-\s]?)?\(?\d{2,4}\)?[-.\s]?\d{3,4}[-.\s]?\d{4}\b(?!\.\d))|"
+    r"(?:(?<![\d.])\b\+?\d{10,12}\b(?!\.\d))"
 )
 
 # Government ID / Social Security Number pattern:

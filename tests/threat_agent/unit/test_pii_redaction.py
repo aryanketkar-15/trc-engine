@@ -79,6 +79,17 @@ class TestPiiRedactionUnit(unittest.TestCase):
             assert count == 0
             assert sanitized == t
 
+    def test_decimal_numbers_such_as_retrieval_scores_are_not_phone_numbers(self):
+        from common.pii_redaction import redact_pii_with_count
+
+        for text in ('"retrieval_score": 0.7886752572260876,', "score 0.123456789012", "ratio 12.5 and 3.14159"):
+            out, n = redact_pii_with_count(text)
+            self.assertEqual((out, n), (text, 0), text)
+        for text in ("call 555-123-4567", "call 555.123.4567", "call +44 20 7123 4567", "call 5551234567"):
+            out, n = redact_pii_with_count(text)
+            self.assertEqual(n, 1, text)
+            self.assertIn("[REDACTED_PHONE]", out)
+
     def test_planted_pii_in_use_case_and_damage_scenario(self):
         """Assert planted email and phone in use_case and damage_scenario are masked."""
         use_case = (
