@@ -190,6 +190,23 @@ class ThreatAgent(Team2Agent):
                 uncovered = uncovered_assets(agent_input.assets, chosen, gaps)
             else:
                 chosen = _spread_over_assets(paths, max_paths)
+            if self._store_text():
+                used = {(p.target_asset_ids[0] if p.target_asset_ids else "?", p.steps[0].pattern_id) for p in chosen}
+                self.set_retrieved_kb(
+                    [
+                        {
+                            "asset_id": c.asset_id,
+                            "pattern_id": c.pattern_id,
+                            "source": str(getattr(c.source, "value", c.source)),
+                            "title": c.title,
+                            "retrieval_score": c.retrieval_score,
+                            "stride_hint": None if c.stride_hint is None else str(getattr(c.stride_hint, "value", c.stride_hint)),
+                            "used_in_a_prompt": (c.asset_id, c.pattern_id) in used,
+                            "description": c.description if (c.asset_id, c.pattern_id) in used else None,
+                        }
+                        for c in candidates
+                    ]
+                )
             scenarios, retries, status = generate(agent_input, paths=chosen)
         scenarios = list(scenarios)
         numbers = carry_numbers([s.tid for s in scenarios], previous)

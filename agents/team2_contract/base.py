@@ -14,6 +14,7 @@ sizes and the time. This matches what Team 1 logs for their own agents.
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 import threading
 from collections.abc import Iterator
@@ -48,6 +49,9 @@ class CallRecord:
     redactions: int  # items the engine masked before sending (Team 1's meaning)
     personal_data_left: int  # personal data still found in the prompt the model saw
     failed: bool
+    #: The redacted prompt text, kept only when the switch is on (see ``store_prompt_text``).
+    system_text: str | None = None
+    user_text: str | None = None
 
 
 def provider_label(base_url: str | None) -> str:
@@ -62,21 +66,48 @@ def provider_label(base_url: str | None) -> str:
     return "openai-compatible" if url else "openai"
 
 
+#: Environment switch: store the redacted prompt text and the retrieved knowledge-base passages in the audit meta.
+STORE_PROMPT_TEXT_ENV = "TRC_AUDIT_STORE_PROMPT_TEXT"
+
+
+def prompt_text_switch_on() -> bool:
+    return os.environ.get(STORE_PROMPT_TEXT_ENV, "").strip().lower() in {"1", "true", "yes", "on"}
+
+
 class Team2Agent:
     """Common part of the three agents. Subclasses set the three class attributes."""
 
     name: str = ""
     artefact_type: str = ""
     prompt_template_version: str = ""
+    #: ``None`` follows the environment switch ``TRC_AUDIT_STORE_PROMPT_TEXT`` (off when unset); ``True`` or ``False`` overrides it.
+    #: Off: the audit meta holds only a digest of each prompt. On: it also holds the redacted prompt text and the
+    #: retrieved knowledge-base passages (``prompt_texts`` and ``retrieved_kb``), never in the artefact payload.
+    store_prompt_text: bool | None = None
 
     def __init__(self) -> None:
         self._calls: list[CallRecord] = []
+        self._retrieved_kb: list[dict[str, Any]] | None = None
         self._lock = threading.Lock()
 
     # -- the call record -------------------------------------------------------------------------
+    def _store_text(self) -> bool:
+        return prompt_text_switch_on() if self.store_prompt_text is None else bool(self.store_prompt_text)
+
+    def set_retrieved_kb(self, rows: list[dict[str, Any]]) -> None:
+        """Keep the retrieved knowledge-base passages for the audit meta (only when the switch is on)."""
+        if not self._store_text():
+            return
+        clean = []
+        for row in rows:
+            clean.append({k: (redact_pii_with_count(v)[0] if isinstance(v, str) and k in {"title", "description"} else v) for k, v in row.items()})
+        with self._lock:
+            self._retrieved_kb = clean
+
     def reset_calls(self) -> None:
         with self._lock:
             self._calls = []
+            self._retrieved_kb = None
 
     def _on_call(self, details: dict[str, Any]) -> None:
         system_text = str(details.get("system_prompt") or "")
@@ -97,6 +128,8 @@ class Team2Agent:
             redactions=max(int(details.get("redactions_removed") or 0), 0),
             personal_data_left=n_system + n_user,
             failed=bool(details.get("error")),
+            system_text=redacted_system if self._store_text() else None,
+            user_text=redacted_user if self._store_text() else None,
         )
         with self._lock:
             self._calls.append(record)
@@ -114,11 +147,14 @@ class Team2Agent:
         """Provenance of the calls since ``reset_calls()``, in the keys Team 1's audit entries use."""
         with self._lock:
             calls = list(self._calls)
+            retrieved = None if self._retrieved_kb is None else list(self._retrieved_kb)
         meta: dict[str, Any] = {
             "agent": self.name,
             "prompt_template_version": self.prompt_template_version,
             "llm_calls": len(calls),
         }
+        if retrieved is not None:
+            meta["retrieved_kb"] = retrieved
         if not calls:
             return meta
         meta.update(
@@ -144,4 +180,9 @@ class Team2Agent:
                 ],
             }
         )
+        if any(c.system_text is not None for c in calls):
+            # Redacted like the prompt the model received; the digest above is the hash of exactly this text.
+            meta["prompt_texts"] = [
+                {"purpose": c.purpose, "sha256": c.sha256, "system": c.system_text, "user": c.user_text} for c in calls
+            ]
         return meta
