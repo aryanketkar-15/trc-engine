@@ -16,6 +16,7 @@ orchestrator, and in the audit log.
 from __future__ import annotations
 
 import uuid
+import warnings
 from collections.abc import Callable
 from typing import Any
 
@@ -352,9 +353,22 @@ class ComplianceAgent(Team2Agent):
         risks: dict[str, Any],
         diagrams: dict[str, Any] | None = None,
         versions: dict[str, int] | None = None,
-        explain_with_model: bool = True,
+        quote_standard: bool = True,
+        explain_with_model: bool | None = None,
     ) -> ComplianceArtefactContent:
-        """Propose the required attack resistance for the approved risks treated with Reduce."""
+        """Propose the required attack resistance for the approved risks treated with Reduce.
+
+        ``quote_standard`` (default True) attaches the standard's passage, word for word with its locator, to every
+        record; no model is called. ``explain_with_model`` is the old name of this switch and is deprecated: it is
+        ignored (it no longer turns the quotation off) and passing it emits a ``DeprecationWarning``.
+        """
+        if explain_with_model is not None:
+            warnings.warn(
+                "ComplianceAgent.run(explain_with_model=...) is deprecated and ignored; the standard is quoted "
+                "unless quote_standard=False is passed",
+                DeprecationWarning,
+                stacklevel=2,
+            )
         rules = self._rules or compliance_engine.Rules.load()
         explain = self._explain or explainer.explain
         by_asset = {a.asset_id: a for a in asset_models(assets, diagrams or {}, versions)}
@@ -373,7 +387,7 @@ class ComplianceAgent(Team2Agent):
                     criticality=level,
                     authenticity_required=compliance_engine.authenticity_flag(asset, rules),
                 )
-                if explain_with_model:
+                if quote_standard:
                     text = str((threat_by_tid.get(risk.tid) or {}).get("scenario", ""))
                     record = explainer.attach(record, explain(record, text, rules))
                 threat = threat_by_tid.get(risk.tid) or {}

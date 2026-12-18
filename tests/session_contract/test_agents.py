@@ -293,6 +293,28 @@ class TestComplianceAgent:
         assert m.ai_rationale is None and "verbatim" in m.justification
         assert record.confidence == 0.0
 
+    def _quoted(self, **extra: Any) -> Any:
+        def explain(record: Any, text: str, rules: Any = None) -> Any:
+            return {"standard": "CC", "doc": "CEM:2022 R1", "locator": "p. 464.1",
+                    "table_row": "14-19 Moderate AVA_VAN.1", "sentence": "Rated by table."}
+
+        threats = approved(threat_content(), "threats", "item_status")
+        return ComplianceAgent(explain=explain).run(
+            session_id=SESSION, usecase=INPUTS["usecase"], diagrams=INPUTS["diagrams"],
+            assets=INPUTS["assets"], threats=threats, risks=self.risks(), **extra,
+        )
+
+    def test_the_standard_is_quoted_by_default_and_not_when_quote_standard_is_false(self) -> None:
+        assert all(m.standards_quote for m in self._quoted().mappings)
+        assert not any(m.standards_quote for m in self._quoted(quote_standard=False).mappings)
+
+    def test_explain_with_model_is_a_deprecated_alias_that_no_longer_switches_the_quotation_off(self) -> None:
+        with pytest.warns(DeprecationWarning, match="quote_standard"):
+            record = self._quoted(explain_with_model=False)
+        assert all(m.standards_quote for m in record.mappings)
+        with pytest.warns(DeprecationWarning):
+            assert all(m.standards_quote for m in self._quoted(explain_with_model=True).mappings)
+
 
 class TestStandardsVersion:
     def test_the_compliance_payload_carries_the_version_of_the_standards_passages(self) -> None:
