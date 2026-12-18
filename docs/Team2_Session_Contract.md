@@ -24,7 +24,31 @@ The database functions use Team 1's ORM models and Team 1's own helper functions
 | `risk_agent` | `session_id, usecase, assets, diagrams, threats, versions, previous` | risks with computed scores, no treatment yet |
 | `compliance_agent` | `session_id, usecase, assets, diagrams, threats, risks, versions` | resistance records for approved risks treated with Reduce |
 
-Each argument is the `content_json` of the newest approved artefact. `versions` is `{"asset": 1, "threat": 1, "risk": 1}`. `llm_meta` for the audit entry is `agent.audit_meta()`, and `prompt_template_version` is a property of the agent.
+Each argument is the `content_json` of the newest approved artefact. `versions` is `{"asset": 1, "threat": 1, "risk": 1}`.
+
+Optional arguments that change what an agent returns:
+
+| Agent | Argument | Default | Meaning |
+|---|---|---|---|
+| `threat_agent` | `coverage` | `True` | One attack path for every required (asset, property) pair that has a retrieved candidate whose STRIDE hint matches the property (confidentiality: InformationDisclosure, integrity: Tampering, availability: DenialOfService, authenticity: Spoofing). Pairs with no such candidate are not turned into threats: they are written to `coverage_gaps` in the payload as `{"asset_id", "property", "wanted_stride"}`, so a missing threat is not read as "the asset is safe". There is no fixed number of threats per asset or per use case in this mode, and `max_paths` is ignored. This is the selection the stand-alone pipeline and the published results use. |
+| `threat_agent` | `coverage=False` | | The old selection for stand-alone use: the best `max_paths` paths (default 12) taken in turn from each asset, with no property check and no `coverage_gaps` (`null`). A path can then be a threat on a property the asset does not require. |
+| `compliance_agent` | `quote_standard` | `True` | Attaches the standard's passage, word for word with its locator, to each record (`standards_quote`). No model is called. `quote_standard=False` leaves it out. |
+| `compliance_agent` | `explain_with_model` | not passed | Deprecated old name of `quote_standard`. It is ignored (it no longer turns the quotation off) and passing it emits a `DeprecationWarning`. |
+
+`personal_data_left_in_prompt` in `audit_meta()` counts personal data still found in a prompt; decimal numbers such as retrieval scores are not counted.
+
+## Helpers for a screen that explains a result
+
+These are plain functions (no database, no model, nothing written). They use the same rating tables and rule base as the agents.
+
+| Function | Gives | For |
+|---|---|---|
+| `agents.team2_contract.explain.rating_tables()` | the risk matrix, the factor values with their points, the feasibility thresholds, the ratings version | "Risk matrix" and "Why this rating" |
+| `agents.team2_contract.explain.rule_sentences()` | one plain sentence per compliance rule (CR-1 to CR-5), the attacker classes and the class table | "Required attacker class" and "Why this rule" (a record's `rule_id` can join rules, for example `CR-2+CR-4`) |
+| `agents.team2_contract.reassess.reassess_risk(item, reviewer=, reason=, impact=, factors=)` | the item re-rated by the tables with the expert's changed impact axes or factors, and an audit entry with the old and the new rating | "Reassess" |
+| `agents.team2_contract.reassess.reassess_in_content(content, threat_id, ...)` | the same for one risk inside a Risk artefact's content; the ranks of that asset's risks are renumbered | "Reassess" |
+
+A reassessment keeps the rule baseline (`baseline_impact`, `baseline_factors`, `baseline_rule_ids`) and the model's earlier changes (`rating_adjustments`, `model_view_note`) on the item. It sets `suggestion_source` to `expert` and `ai_suggested` to false, writes the person's name, reason and what changed into `suggestion_basis`, clears the treatment, the residual risk and the approval, and puts the item back to `pending_human`, because a new rating needs a new treatment decision. It adds no field to the payload. The caller writes the returned audit entry to the audit log; whether a risk that is already approved may be reassessed is decided by the orchestrator (Team 1), not here. `llm_meta` for the audit entry is `agent.audit_meta()`, and `prompt_template_version` is a property of the agent.
 
 ## How approval works (for Team 1 to confirm)
 
