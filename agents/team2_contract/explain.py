@@ -18,11 +18,19 @@ from typing import Any
 from agents.compliance_agent.engine import Rules
 from agents.risk_agent.engine import Ratings
 
+#: Where the rating steps come from. The clause numbers are the ones the project requirements document gives
+#: (section 2.6); the clause texts are not in the knowledge base, so none is quoted.
+STANDARD_REFERENCE = (
+    "ISO/SAE 21434 TARA methods: impact rating and attack feasibility rating (clauses 15.5 and 15.6 as numbered "
+    "in the project requirements document, section 2.6). The clause texts are not in the knowledge base, so none is quoted."
+)
+
 
 def rating_tables(ratings: Ratings | None = None) -> dict[str, Any]:
     ratings = ratings or Ratings.load()
     return {
         "ratings_version": ratings.version,
+        "standard_reference": STANDARD_REFERENCE,
         "impact_aggregation": ratings.aggregation,
         "risk_matrix": ratings.matrix,
         "factor_values": {name: list(table) for name, table in ratings.points.items()},

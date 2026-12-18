@@ -16,6 +16,7 @@ class TestRatingTables:
         for key in ("ratings_version", "impact_aggregation", "risk_matrix", "factor_values"):
             assert tables[key] == router[key], key
         assert tables["factor_points"]["window"]["difficult"] == 10
+        assert "15.5" in tables["standard_reference"] and "15.6" in tables["standard_reference"]
         assert tables["feasibility_thresholds"][0] == {"up_to_points": 13, "feasibility": "High"}
 
     def test_the_matrix_gives_the_risk_for_an_impact_and_a_feasibility(self) -> None:
