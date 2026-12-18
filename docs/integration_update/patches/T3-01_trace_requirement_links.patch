@@ -1,0 +1,16 @@
+# Patch T3-01_trace_requirement_links
+# Owner: Team 3
+# Problem: Trace table shows ",http://..." instead of links to the requirements. Cosmetic, optional.
+# Apply from the repository root: git apply --ignore-whitespace T3-01_trace_requirement_links.patch (check first with --check)
+
+--- a/frontend/js/artefacts.js
++++ b/frontend/js/artefacts.js
+@@ -416,7 +416,7 @@
+     { key: 'treatment', label: 'Treatment' },
+     { key: 'residual_risk', label: 'Residual', render: (r) => (r.residual_risk ? risk(r.residual_risk) : null) },
+     { key: 'cc_eal', label: 'CC', nowrap: true },
+-    { key: 'requirement_ids', label: 'Requirements', render: (r) => h('span', {}, (r.requirement_ids || []).map((id, i) => [i ? ', ' : '', h('a', { href: `#/sr?uc=${encodeURIComponent(r.usecase_id || '')}&sr=${encodeURIComponent(id)}` }, id)])) },
++    { key: 'requirement_ids', label: 'Requirements', render: (r) => h('span', {}, (r.requirement_ids || []).flatMap((id, i) => [i ? ', ' : '', h('a', { href: `#/sr?uc=${encodeURIComponent(r.usecase_id || '')}&sr=${encodeURIComponent(id)}` }, id)])) },
+     { key: 'complete', label: 'Complete', render: (r) => (r.complete ? status('approved', 'Yes') : status('rejected', 'No')) },
+   ], rows.map((r, i) => ({ ...r, __k: `${r.threat_id}-${i}` })), { rowKey: (r) => r.__k, caption: 'Trace rows', searchText: (r) => `${r.threat_id} ${r.threat_scenario} ${r.asset_name}` });
+   return h('div', {},

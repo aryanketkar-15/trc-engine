@@ -1,0 +1,17 @@
+# Patch T3-03_consistency_approval_message
+# Owner: Team 1 (orchestrator)
+# Problem: Approval message of the last step read "... nothing: the TARA is complete ... unlocked." Cosmetic, optional.
+# Apply from the repository root: git apply --ignore-whitespace T3-03_consistency_approval_message.patch (check first with --check)
+
+--- a/app/orchestrator/orchestrator.py
++++ b/app/orchestrator/orchestrator.py
+@@ -2304,7 +2304,8 @@
+                 self.state,
+             )
+ 
+-        return True, f"{cfg.label} output approved. {cfg.unlocks} unlocked.", self.state
++        done = "The TARA is complete for this use case." if cfg.name == "consistency" else f"{cfg.unlocks} unlocked."
++        return True, f"{cfg.label} output approved. {done}", self.state
+ 
+     def reject_step(
+         self,

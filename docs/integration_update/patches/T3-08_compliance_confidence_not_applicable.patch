@@ -1,0 +1,16 @@
+# Patch T3-08_compliance_confidence_not_applicable
+# Owner: Team 3
+# Problem: The Compliance step showed "Model confidence 0%" although it calls no model; shows "not applicable (rule based)". Cosmetic, optional.
+# Apply from the repository root: git apply --ignore-whitespace T3-08_compliance_confidence_not_applicable.patch (check first with --check)
+
+--- a/frontend/js/views/step.js
++++ b/frontend/js/views/step.js
+@@ -71,7 +71,7 @@
+ 
+   const meta = h('div', { class: 'step-meta' }, stepStatus(st.status),
+     art ? h('span', {}, 'Showing ', h('span', { class: 'mono' }, `v${art.version}`), isLatest ? ' (newest)' : ` of ${latest.version}`) : null,
+-    art && art.confidence != null ? h('span', {}, 'Model confidence ', h('span', { class: 'mono' }, `${Math.round(art.confidence * 100)}%`)) : null,
++    art && art.confidence != null ? h('span', {}, 'Model confidence ', step === 'compliance' ? h('span', { class: 'faint' }, 'not applicable (rule based)') : h('span', { class: 'mono' }, `${Math.round(art.confidence * 100)}%`)) : null,
+     art && art.created_at ? h('span', {}, `Written ${when(art.created_at)}`) : null,
+     art && art.approved_by ? h('span', {}, `Approved by ${approverText(art.approved_by)}, ${when(art.approved_at)}`) : null,
+     art && art.rejected_by ? h('span', {}, `Rejected by ${art.rejected_by}: ${art.rejection_reason || ''}`) : null);

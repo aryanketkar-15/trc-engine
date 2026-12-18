@@ -1,0 +1,25 @@
+# Patch T3-02_compliance_quote_standard
+# Owner: Team 3
+# Problem: Drops the old explain_with_model flag from the Compliance call (our agent now ignores it and warns). Optional: the quotation is already on without this patch.
+# Apply from the repository root: git apply --ignore-whitespace T3-02_compliance_quote_standard.patch (check first with --check)
+
+--- a/app/orchestrator/downstream.py
++++ b/app/orchestrator/downstream.py
+@@ -220,9 +220,6 @@
+ class DownstreamSteps:
+     """Mixed into `TARApipelineOrchestrator`. Uses its `_use`, `_run_agent`, `_audit` and state."""
+ 
+-    #: Compliance rationale written by the model (Team 2's option). Off by default:
+-    #: Team 2's delivered run used the rule base only.
+-    compliance_explain_with_model: bool = False
+     #: How many attack paths the Threat Agent turns into threats, per asset of the use case. The agent takes
+     #: the best path of each asset in turn, so 2 gives every asset two threats (when the KB has them). Team 2's
+     #: fixed default of 12 per use case left 3-9 assets per use case with no threat at all.
+@@ -343,7 +340,6 @@
+             record = agent.run(
+                 session_id=self.session_id, usecase=c["usecase"], assets=c["asset"],
+                 diagrams=c["modelling"], threats=c["threat"], risks=c["risk"], versions=v,
+-                explain_with_model=self.compliance_explain_with_model,
+             )
+             return agent, record
+         return self._run_downstream("compliance", actor, usecase_id, build)

@@ -1,0 +1,15 @@
+# Patch T3-10_threat_agent_no_fixed_cap_apply_after_T3-02
+# Owner: Team 3
+# Problem: Drops the per-asset cap (max_paths); with coverage selection the agent ignores it. Optional cleanup, apply after T3-02.
+# Apply from the repository root: git apply --ignore-whitespace T3-10_threat_agent_no_fixed_cap_apply_after_T3-02.patch (check first with --check)
+
+--- a/app/orchestrator/downstream.py
++++ b/app/orchestrator/downstream.py
+@@ -312,7 +312,6 @@
+                 diagrams=c["modelling"], item_definition=c["item_definition"], versions=v,
+                 previous=self._current_content("threat"),
+                 project_id=self.state.product_name or None,
+-                max_paths=self._threat_cap(c["asset"]),
+             )
+             return agent, record
+         return self._run_downstream("threat", actor, usecase_id, build)

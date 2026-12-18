@@ -1,0 +1,450 @@
+# Patch T3-11_frontend_panels_neutral_wording_and_narrow_sidebar
+# Owner: Team 3
+# Problem: Explanation panels (Why this threat, Why this rating, Risk matrix, Reassess, Required attacker class, Why this rule), neutral wording in the console, narrow-window sidebar. Needs T1-12.
+# Apply from the repository root: git apply --ignore-whitespace T3-11_frontend_panels_neutral_wording_and_narrow_sidebar.patch (check first with --check)
+
+diff --git a/frontend/css/components.css b/frontend/css/components.css
+index 4c0f829..52dd8bd 100644
+--- a/frontend/css/components.css
++++ b/frontend/css/components.css
+@@ -239,3 +239,20 @@ details[open] > summary { margin-bottom: var(--s2); }
+ .diff-list { margin: var(--s2) 0 0; padding-left: var(--s4); display: grid; gap: 4px; }
+ .diff-item + .diff-item { margin-top: var(--s3); }
+ table.compact th[scope="row"] { text-align: left; font-weight: 500; text-transform: none; letter-spacing: 0; font-size: 13px; color: var(--text-2); }
++
++/* ---------- explanation panels: risk matrix and attacker class ladder ---------- */
++.drawer-body h4 { margin: var(--s3) 0 var(--s1); font-size: 13px; color: var(--text-2); }
++.matrix { width: 100%; border-collapse: collapse; font-size: 12px; }
++.matrix th, .matrix td { padding: 4px 6px; border: 1px solid var(--hairline); text-align: center; }
++.matrix th[scope=row] { text-align: left; color: var(--text-2); font-weight: 500; }
++.matrix td.current { outline: 2px solid var(--accent); outline-offset: -2px; background: var(--surface-subtle); }
++.ladder { list-style: none; padding: 0; margin: 0 0 var(--s3); display: grid; gap: 4px; }
++.ladder li { display: flex; align-items: center; gap: var(--s2); padding: 4px 8px; border: 1px solid var(--hairline); border-radius: 4px; color: var(--text-2); }
++.ladder li.chosen { border-color: var(--accent); color: var(--text); font-weight: 600; }
++.ladder .rung { width: 8px; height: 8px; border-radius: 50%; background: var(--hairline); }
++.ladder li.chosen .rung { background: var(--accent); }
++
++/* ---------- narrow windows: the sidebar is a short block above the page, not a full screen ---------- */
++@media (max-width: 899px) {
++  .sidebar { position: static; height: auto; max-height: 45vh; border-right: 0; border-bottom: 1px solid var(--hairline); }
++}
+diff --git a/frontend/index.html b/frontend/index.html
+index 05ead00..0d27514 100644
+--- a/frontend/index.html
++++ b/frontend/index.html
+@@ -4,7 +4,7 @@
+   <meta charset="utf-8">
+   <meta name="viewport" content="width=device-width, initial-scale=1">
+   <title>TARA Pipeline</title>
+-  <meta name="description" content="Review console for the whole TARA pipeline: Team 1, Team 2 and Team 3 agents on one orchestrator.">
++  <meta name="description" content="Review console for the whole TARA pipeline: nine agents on one orchestrator.">
+   <link rel="icon" href="icon.svg" type="image/svg+xml">
+   <script src="js/theme-init.js"></script>
+   <link rel="stylesheet" href="css/tokens.css">
+diff --git a/frontend/js/app.js b/frontend/js/app.js
+index 48c592d..2b09fbf 100644
+--- a/frontend/js/app.js
++++ b/frontend/js/app.js
+@@ -59,7 +59,7 @@ async function render() {
+     const needsUc = (route.id === 'sr' || route.id === 'report') || (agent && !['item_definition', 'usecase'].includes(agent.step));
+     if (needsUc && !useCase) {
+       main.append(h('div', { class: 'page-head' }, h('div', {}, h('h1', {}, ctx.route.label))),
+-        empty('Choose a use case first', 'The agents after the use case work on one use case at a time. Pick one of the use cases Team 1 generated.',
++        empty('Choose a use case first', 'The agents after the use case work on one use case at a time. Pick one of the generated use cases.',
+           h('a', { class: 'btn primary', href: '#/step?step=usecase' }, '2 · Use case: choose one')));
+       return;
+     }
+diff --git a/frontend/js/artefacts.js b/frontend/js/artefacts.js
+index 4807efc..19b43ad 100644
+--- a/frontend/js/artefacts.js
++++ b/frontend/js/artefacts.js
+@@ -131,7 +131,7 @@ function generic(content) {
+ }
+ 
+ const DIAGRAMS = [
+-  { key: 'dfd', label: 'Data flow', draw: (c) => dfdSvg(c), from: 'Drawn from the structured model (entities, data flows, trust boundaries), which is the record; Team 1\'s Mermaid text is the same view.' },
++  { key: 'dfd', label: 'Data flow', draw: (c) => dfdSvg(c), from: 'Drawn from the structured model (entities, data flows, trust boundaries), which is the record; the Mermaid text is the same view.' },
+   { key: 'sequence', label: 'Sequence', draw: (c) => sequenceSvg(c.sequence.mermaid_code) },
+   { key: 'flowchart', label: 'Flowchart', draw: (c) => flowchartSvg(c.flowchart.mermaid_code) },
+   { key: 'state', label: 'State', draw: (c) => stateSvg(c.state.mermaid_code) },
+@@ -154,7 +154,7 @@ function modelling(content) {
+         h('span', {}, 'Dashed box: trust zone'), h('span', {}, 'Teal line: crosses a trust boundary'), h('span', {}, 'Hover a box or line for details')) : null,
+       d.from ? h('p', { class: 'small muted mt-2' }, d.from) : null,
+       dg.tables ? h('details', { class: 'raw', open: key === 'dfd' }, h('summary', {}, 'Tables'), h('div', { class: 'md' }, renderMarkdown(dg.tables))) : null,
+-      dg.mermaid_code ? h('details', { class: 'raw' }, h('summary', {}, 'Mermaid source (as Team 1 wrote it)'),
++      dg.mermaid_code ? h('details', { class: 'raw' }, h('summary', {}, 'Mermaid source (as the Modelling Agent wrote it)'),
+         h('div', { class: 'row' }, h('button', { class: 'btn sm', type: 'button', onclick: () => { navigator.clipboard.writeText(dg.mermaid_code).then(() => toast('Mermaid copied.')); } }, 'Copy')),
+         h('pre', { class: 'json' }, dg.mermaid_code)) : null].filter(Boolean));
+   }
+@@ -195,8 +195,12 @@ function threats(content, ctl) {
+   const reject = (r) => askReject(ctl, r.id, `threat ${r.id}`);
+   const panel = (r, refresh) => h('div', { class: 'stack' },
+     h('p', { class: 'cell-main' }, r.scenario),
+-    kv({ ...r, stride: (r.stride || []).map((s) => `${s} ${strideNames[s] || ''}`), assets: assetList(r.asset_ids, names) },
+-      ['stride', 'assets', 'attack_vector', 'citation', 'kb_reference', 'matched_pattern', 'applicability_reason', 'confidence', 'kb_snapshot_version', 'team2_tid']),
++    section('Why this threat', 'Why the agent chose this attack pattern for this asset and property.',
++      h('blockquote', { class: 'quote' }, r.applicability_reason || 'The agent gave no reason.'),
++      h('p', { class: 'small faint' }, `Pattern ${r.kb_reference || 'unknown'}${r.matched_pattern && r.matched_pattern !== r.kb_reference ? ` (matched ${r.matched_pattern})` : ''} for ${assetList(r.asset_ids, names) || 'the asset'}, ${(r.stride || []).map((s) => strideNames[s] || s).join(', ') || 'no STRIDE class'}. A cited pattern is a pointer to confirm, not proof that the threat fits.`)),
++    section('Catalogue entry', null, kv({ ...r, attack_vector: r.attack_vector }, ['attack_vector', 'citation', 'kb_reference'])),
++    section('Details', null, kv({ ...r, stride: (r.stride || []).map((s) => `${s} ${strideNames[s] || ''}`), assets: assetList(r.asset_ids, names), confidence: typeof r.confidence === 'number' ? `${Math.round(r.confidence * 100)}%` : r.confidence, threat_key: r.team2_tid },
++      ['stride', 'assets', 'confidence', 'kb_snapshot_version', 'threat_key'])),
+     r.decided_by ? notice('info', `Decided by ${approverText(r.decided_by)}: ${r.item_status}${r.decision_reason ? `. ${r.decision_reason}` : ''}`) : null,
+     ctl.decidable && PENDING.includes(r.item_status) ? decideButtons(ctl, r, r.id, `threat ${r.id}`, { accept: () => accept(r) }, refresh) : null);
+   return h('div', {}, summary(rows, (r) => r.item_status, ctl, (r) => r.id, 'threats'),
+@@ -249,7 +253,7 @@ function risks(content, ctl) {
+       const needs = ['Reduce', 'Share'].includes(treatment());
+       clear(facBox);
+       if (needs && scale) {
+-        facBox.append(h('p', { class: 'small muted' }, 'Rule RR-3: say which attack-feasibility factors the control makes harder. The residual risk is computed from Team 2\'s rating tables.'),
++        facBox.append(h('p', { class: 'small muted' }, 'Rule RR-3: say which attack-feasibility factors the control makes harder. The residual risk is computed from the rating tables.'),
+           h('div', { class: 'factor-grid' }, Object.entries(scale).flatMap(([f, vals]) => {
+             const cur = now[f];
+             const allowed = cur && vals.includes(cur) ? vals.slice(vals.indexOf(cur)) : vals;
+@@ -279,7 +283,7 @@ function risks(content, ctl) {
+       ctl.dec.set(r.threat_id, dd); toast(`${r.threat_id}: ${dd.treatment} noted. Record your decisions to save them.`); refresh(r, true);
+     } }, icon('check'), 'Accept with this treatment');
+     box.append(
+-      field('Treatment', tr, r.suggested_treatment ? `Team 2's rule suggests ${r.suggested_treatment}: ${r.suggested_treatment_reason || ''}` : null, 'treatment'),
++      field('Treatment', tr, r.suggested_treatment ? `The rule base suggests ${r.suggested_treatment}: ${r.suggested_treatment_reason || ''}` : null, 'treatment'),
+       field('Your reason', reason, 'Required, 5 characters or more. Recorded in the audit trail.', 'treat-reason'),
+       field('The control', control, 'What will be built or changed.', 'control'),
+       facBox, h('div', { class: 'decision' }, previewBtn, useBtn,
+@@ -289,11 +293,89 @@ function risks(content, ctl) {
+     ctl.ratings().then((x) => { scale = x.feasibility_factors; draw(); }).catch(() => draw());
+     return box;
+   };
+-  const panel = (r, refresh) => h('div', { class: 'stack' },
+-    h('div', { class: 'row' }, 'Risk ', risk(r.risk), r.residual_risk ? ['Residual ', risk(r.residual_risk)] : null),
+-    h('blockquote', { class: 'quote' }, r.justification || ''),
+-    kv({ ...r, asset: assetList([r.asset_id], names) }, ['asset', 'overall_impact', 'impact', 'attack_feasibility', 'feasibility_factors', 'data_gaps', 'treatment', 'residual_basis', 'approved_by', 'tid']),
+-    ctl.decidable && PENDING.includes(r.status) ? section('Your decision', null, form(r, refresh)) : null);
++  const SOURCE = { rule: 'Rule baseline', 'rule+llm': 'Rule baseline with model changes', llm: 'Model suggestion', expert: 'Expert (a person re-rated it)' };
++  const AXES = [['safety', 'Safety'], ['financial', 'Financial'], ['operational', 'Operational'], ['privacy', 'Privacy']];
++  const FACTORS = [['elapsed_time', 'Elapsed time'], ['expertise', 'Expertise'], ['knowledge', 'Specialist knowledge'], ['window', 'Window of opportunity'], ['equipment', 'Equipment']];
++  const plain = (v) => (v === null || v === undefined || v === '' ? '-' : String(v).replace(/_/g, ' '));
++  const matrixTable = (tables, r) => {
++    const m = tables.risk_matrix || {};
++    const impacts = Object.keys(m).reverse();
++    const feas = ['Low', 'Medium', 'High'];
++    return h('table', { class: 'matrix', 'aria-label': 'Risk matrix: impact against attack feasibility' },
++      h('thead', {}, h('tr', {}, h('th', {}, 'Impact'), feas.map((f) => h('th', { scope: 'col' }, `${f} feasibility`)))),
++      h('tbody', {}, impacts.map((i) => h('tr', {}, h('th', { scope: 'row' }, i), feas.map((f) => {
++        const here = i === r.overall_impact && f === r.attack_feasibility;
++        return h('td', { class: here ? 'current' : '', 'aria-current': here ? 'true' : null }, risk(m[i] && m[i][f] ? m[i][f].risk : ''));
++      })))));
++  };
++  const ratingParts = (r, tables) => {
++    const bi = r.baseline_impact || {}; const bf = r.baseline_factors || {}; const nf = r.feasibility_factors || {};
++    const pts = tables.factor_points || {};
++    const adj = r.rating_adjustments || [];
++    return [
++      h('div', { class: 'row small' }, 'Source: ', h('strong', {}, SOURCE[r.suggestion_source] || plain(r.suggestion_source)),
++        r.baseline_rule_ids && r.baseline_rule_ids.length ? ` (rules ${r.baseline_rule_ids.join(', ')})` : null),
++      h('blockquote', { class: 'quote' }, r.suggestion_basis || 'No basis was recorded.'),
++      h('h4', {}, 'Impact'),
++      h('dl', { class: 'kv tight' }, AXES.filter(([k]) => (r.impact || {})[k] || bi[k]).flatMap(([k, l]) => [h('dt', {}, l),
++        h('dd', {}, (r.impact || {})[k] || '-', bi[k] && bi[k] !== (r.impact || {})[k] ? h('span', { class: 'small faint' }, ` (rule baseline ${bi[k]})`) : null)])),
++      h('h4', {}, 'Attack feasibility'),
++      h('dl', { class: 'kv tight' }, FACTORS.filter(([k]) => nf[k]).flatMap(([k, l]) => [h('dt', {}, l),
++        h('dd', {}, `${plain(nf[k])}${pts[k] && pts[k][nf[k]] !== undefined ? ` (${pts[k][nf[k]]} ${pts[k][nf[k]] === 1 ? 'point' : 'points'})` : ''}`,
++          bf[k] && bf[k] !== nf[k] ? h('span', { class: 'small faint' }, ` (rule baseline ${plain(bf[k])})`) : null)])),
++      r.feasibility_points !== null && r.feasibility_points !== undefined ? h('p', { class: 'small' }, `${r.feasibility_points} points in all give ${r.attack_feasibility} feasibility.`) : null,
++      (r.data_gaps || []).length ? notice('info', `The record has no data for ${(r.data_gaps || []).map(plain).join(', ')}: these factors keep the neutral rule value.`) : null,
++      adj.length ? h('div', {}, h('h4', {}, 'What the model changed'), h('ul', { class: 'cites' }, adj.map((a) => h('li', {},
++        h('strong', {}, `${plain(a.item)}: ${plain(a.from_value)} to ${plain(a.to_value)}`), ` (${a.accepted ? 'applied' : a.note_only ? 'kept as a note' : 'rejected'})`,
++        a.span ? h('div', { class: 'cell-sub' }, `Quoted evidence: "${a.span}" from ${plain(a.span_field)}`) : null,
++        a.rejected_because ? h('div', { class: 'cell-sub' }, a.rejected_because) : null)))) : null,
++      r.model_view_note ? notice('info', r.model_view_note) : null,
++      h('details', {}, h('summary', {}, 'How the score was added up'), h('p', { class: 'small' }, r.justification || '')),
++    ];
++  };
++  const reassessForm = (r, tables) => {
++    const levels = Object.keys(tables.risk_matrix || {});
++    const values = tables.factor_values || {};
++    const box = h('div', { class: 'stack' });
++    const impactSel = {}; const factorSel = {};
++    const reason = h('textarea', { id: 'reassess-reason', rows: '3' });
++    const out = h('div', { 'aria-live': 'polite' });
++    const sel = (id, label, options, current) => { const s = h('select', { id, 'aria-label': label }, options.map((o) => h('option', { value: o }, plain(o)))); s.value = current; return s; };
++    box.append(h('p', { class: 'small muted' }, 'Change what you disagree with. The tables compute the new risk, the rule baseline and the model\'s earlier changes stay on the record, the source becomes Expert and your name and reason are written to the audit log. The treatment has to be decided again.'),
++      h('div', { class: 'factor-grid' }, AXES.flatMap(([k, l]) => { const s = sel(`ri-${k}`, l, ['', ...levels], (r.impact || {})[k] || ''); impactSel[k] = s;
++        return [h('label', { for: `ri-${k}` }, `${l} impact`), h('div', { class: 'select-wrap compact' }, s, icon('chev-down'))]; })),
++      h('div', { class: 'factor-grid' }, FACTORS.flatMap(([k, l]) => { const s = sel(`rf-${k}`, l, values[k] || [], (r.feasibility_factors || {})[k] || (values[k] || [])[0]); factorSel[k] = s;
++        return [h('label', { for: `rf-${k}` }, l), h('div', { class: 'select-wrap compact' }, s, icon('chev-down'))]; })),
++      field('Your reason', reason, 'Required, 5 characters or more. Recorded in the audit trail.', 'reassess-reason'),
++      h('div', { class: 'decision' }, h('button', { class: 'btn primary', type: 'button', onclick: async () => {
++        const impact = {}; const factors = {};
++        for (const [k] of AXES) if ((impactSel[k].value || null) !== ((r.impact || {})[k] || null)) impact[k] = impactSel[k].value || null;
++        for (const [k] of FACTORS) if (factorSel[k].value !== (r.feasibility_factors || {})[k]) factors[k] = factorSel[k].value;
++        try { const res = await ctl.reassess({ item_id: r.threat_id, reason: reason.value.trim(), impact: Object.keys(impact).length ? impact : null, factors: Object.keys(factors).length ? factors : null });
++          toast(res.message); ctl.reload(); } catch (err) { clear(out).append(notice('error', err.message)); }
++      } }, icon('check'), 'Re-rate this risk')), out);
++    return box;
++  };
++  const panel = (r, refresh) => {
++    const rating = h('div', { class: 'stack' }, h('p', { class: 'muted' }, 'Loading the rating tables...'));
++    const matrixBox = h('div', {});
++    ctl.ratings().then((tables) => {
++      clear(rating).append(...ratingParts(r, tables));
++      clear(matrixBox).append(matrixTable(tables, r), h('p', { class: 'small faint' }, `Current cell: ${r.overall_impact} impact with ${r.attack_feasibility} feasibility gives ${r.risk} risk.`));
++      if (ctl.decidable && PENDING.includes(r.status)) {
++        const re = h('details', {}, h('summary', {}, 'Reassess this risk'), reassessForm(r, tables));
++        matrixBox.append(re);
++      } else {
++        matrixBox.append(notice('info', 'This risk cannot be reassessed here: its Risk step is not awaiting approval. To change an approved risk, send the step back for review first.'));
++      }
++    }).catch((err) => clear(rating).append(notice('error', `The rating tables could not be loaded: ${err.message}`)));
++    return h('div', { class: 'stack' },
++      h('div', { class: 'row' }, 'Risk ', risk(r.risk), r.residual_risk ? ['Residual ', risk(r.residual_risk)] : null),
++      section('Why this rating', 'Where each rating comes from: the rule baseline, what the model changed and the evidence it quoted.', rating),
++      section('Risk matrix', 'Impact against attack feasibility. The highlighted cell is this risk.', matrixBox),
++      section('Details', null, kv({ ...r, asset: assetList([r.asset_id], names) }, ['asset', 'overall_impact', 'attack_feasibility', 'treatment', 'residual_basis', 'approved_by', 'tid'])),
++      ctl.decidable && PENDING.includes(r.status) ? section('Your decision', null, form(r, refresh)) : null);
++  };
+   return h('div', {}, summary(rows, (r) => r.status, ctl, (r) => r.threat_id, 'risks'),
+     itemScreen({
+       rows, ctl, caption: 'Risks', idOf: (r) => r.threat_id, statusOf: (r) => r.status, title: (r) => `Risk of ${r.threat_id}`, panel,
+@@ -317,11 +399,31 @@ function compliance(content, ctl) {
+   const rows = content.mappings || [];
+   const { names } = ctl;
+   const accept = (r) => ctl.dec.set(r.threat_id, { decision: 'confirm' });
+-  const panel = (r, refresh) => h('div', { class: 'stack' },
+-    h('div', { class: 'row' }, h('strong', {}, r.required_resistance || ''), h('span', { class: 'tag' }, r.cc_eal || ''), h('span', { class: 'tag' }, r.sesip_level || '')),
+-    r.justification ? h('blockquote', { class: 'quote' }, r.justification) : null,
+-    kv({ ...r, asset: assetList([r.asset_id], names) }, ['asset', 'effective_risk', 'attacker_class', 'jil_attack_potential', 'assurance_component', 'rule_id', 'standards_quote', 'citations', 'ai_rationale', 'confirmed_by', 'notes']),
+-    ctl.decidable && PENDING.includes(r.status) ? decideButtons(ctl, r, r.threat_id, `mapping of ${r.threat_id}`, { accept: () => accept(r), acceptLabel: 'Confirm' }, refresh) : null);
++  const ladder = (rules, r) => h('ol', { class: 'ladder', 'aria-label': 'Required attacker class' }, (rules.attacker_classes || []).map((c) => h('li', { class: c === r.attacker_class ? 'chosen' : '' },
++    h('span', { class: 'rung' }), h('span', { class: 'rung-name' }, c), c === (r.suggested_attacker_class || r.attacker_class) ? h('span', { class: 'tag' }, 'rule') : null)));
++  const classDetail = (rules, r) => { const t = (rules.class_table || {})[r.attacker_class]; return t ? h('dl', { class: 'kv tight' }, h('dt', {}, 'Resistance'), h('dd', {}, t.required_resistance), h('dt', {}, 'JIL attack potential'), h('dd', {}, t.jil_attack_potential), h('dt', {}, 'Assurance component'), h('dd', {}, t.assurance_component), h('dt', {}, 'SESIP'), h('dd', {}, t.sesip_level), h('dt', {}, 'CC EAL'), h('dd', {}, t.cc_eal)) : null; };
++  const panel = (r, refresh) => {
++    const classBox = h('div', {}, h('p', { class: 'muted' }, 'Loading the rule base...'));
++    const ruleBox = h('div', {});
++    const ids = String(r.rule_id || '').split('+').filter(Boolean);
++    ctl.rules().then((rules) => {
++      clear(classBox).append(ladder(rules, r), classDetail(rules, r));
++      clear(ruleBox).append(h('ul', { class: 'cites' }, ids.map((id) => h('li', {}, h('span', { class: 'cell-id' }, id), h('div', { class: 'cell-sub' }, (rules.sentences || {})[id] || 'No sentence for this rule.')))));
++    }).catch((err) => { clear(classBox).append(notice('error', `The rule base could not be loaded: ${err.message}`)); });
++    const quote = r.standards_quote;
++    return h('div', { class: 'stack' },
++      h('div', { class: 'row' }, h('strong', {}, r.required_resistance || ''), h('span', { class: 'tag' }, r.cc_eal || ''), h('span', { class: 'tag' }, r.sesip_level || '')),
++      section('Required attacker class', 'The strongest attacker the product has to resist, chosen by a fixed rule base. The model cannot change it.', classBox),
++      section('Why this rule', 'The rule that chose the class, what went into it, and the standard it rests on.', ruleBox,
++        h('dl', { class: 'kv tight' }, h('dt', {}, 'Effective risk'), h('dd', {}, r.effective_risk || '-'), h('dt', {}, 'Asset criticality'), h('dd', {}, r.asset_criticality || '-'),
++          h('dt', {}, 'Authenticity required'), h('dd', {}, r.authenticity_required === true ? 'Yes' : r.authenticity_required === false ? 'No' : '-')),
++        r.justification ? h('blockquote', { class: 'quote' }, r.justification) : null,
++        quote ? h('div', {}, h('h4', {}, `Standard quoted: ${quote.doc || ''}${quote.locator ? `, ${quote.locator}` : ''}`), h('blockquote', { class: 'quote' }, quote.sentence || ''),
++          quote.table_row ? h('p', { class: 'small faint' }, `Table row: ${quote.table_row}`) : null) : h('p', { class: 'small faint' }, 'No quotation of the standard is recorded on this record.')),
++      (r.citations || []).length ? section('Standards cited', null, h('ul', { class: 'cites' }, (r.citations || []).map((c) => h('li', {}, h('span', { class: 'cell-id' }, `${c.standard || ''}${c.locator ? `, ${c.locator}` : ''}`), h('div', { class: 'cell-sub' }, `${c.doc || ''}. ${c.supports || ''}`))))) : null,
++      section('Details', null, kv({ ...r, asset: assetList([r.asset_id], names) }, ['asset', 'jil_attack_potential', 'assurance_component', 'ai_rationale', 'confirmed_by', 'notes'])),
++      ctl.decidable && PENDING.includes(r.status) ? decideButtons(ctl, r, r.threat_id, `mapping of ${r.threat_id}`, { accept: () => accept(r), acceptLabel: 'Confirm' }, refresh) : null);
++  };
+   return h('div', {}, summary(rows, (r) => r.status, ctl, (r) => r.threat_id, 'mappings'),
+     itemScreen({
+       rows, ctl, caption: 'Compliance mappings', idOf: (r) => r.threat_id, statusOf: (r) => r.status, title: (r) => `Compliance for ${r.threat_id}`, panel,
+@@ -331,6 +433,7 @@ function compliance(content, ctl) {
+         { key: 'threat_id', label: 'Threat', nowrap: true, sort: (r) => Number(String(r.threat_id).slice(1)), render: (r) => h('span', { class: 'cell-id' }, r.threat_id) },
+         { key: 'asset', label: 'Asset', sort: (r) => assetList([r.asset_id], names), render: (r) => h('div', { class: 'cell-sub' }, assetList([r.asset_id], names)) },
+         { key: 'effective_risk', label: 'Risk', render: (r) => risk(r.effective_risk) },
++        { key: 'attacker_class', label: 'Attacker class', nowrap: true },
+         { key: 'required_resistance', label: 'Required resistance' },
+         { key: 'cc_eal', label: 'CC', nowrap: true },
+         { key: 'sesip_level', label: 'SESIP', nowrap: true },
+diff --git a/frontend/js/pipeline.js b/frontend/js/pipeline.js
+index c3fc4b5..67c9a8f 100644
+--- a/frontend/js/pipeline.js
++++ b/frontend/js/pipeline.js
+@@ -16,7 +16,7 @@ export function stepStatus(s, label) {
+   return h('span', { class: `status ${s}` }, icon(ic), label || text);
+ }
+ 
+-export const TEAM_NAMES = { 1: 'Team 1 · System model', 2: 'Team 2 · Threat, risk, compliance', 3: 'Team 3 · Requirements, trace, consistency' };
++export const TEAM_NAMES = { 1: 'System model', 2: 'Threat, risk, compliance', 3: 'Requirements, trace, consistency' };
+ 
+ // An approval by the rehearsal script is never shown as an expert review.
+ export const isScripted = (name) => Boolean(name && /scripted/i.test(name));
+diff --git a/frontend/js/shell.js b/frontend/js/shell.js
+index 1e24d39..082a325 100644
+--- a/frontend/js/shell.js
++++ b/frontend/js/shell.js
+@@ -102,11 +102,11 @@ export function drawSidebar(active, ucInfo = null, overview = null) {
+   };
+   bar.append(
+     h('div', { class: 'brand' }, h('span', { class: 'brand-mark' }, icon('shield', 32)),
+-      h('div', { class: 'brand-name' }, 'TARA Pipeline', h('span', {}, 'Teams 1 · 2 · 3'))),
++      h('div', { class: 'brand-name' }, 'TARA Pipeline', h('span', {}, 'Nine agents'))),
+     h('nav', { class: 'nav', 'aria-label': 'Screens' },
+       h('div', { class: 'nav-group' }, h('div', { class: 'nav-label' }, 'OVERVIEW'),
+         ROUTES.filter((r) => r.group === 'Overview').map((r) => link(r.id, `#/${r.id}`, r.icon, r.label))),
+-      ...[team(1, 'TEAM 1 · SYSTEM MODEL'), team(2, 'TEAM 2 · THREAT AND RISK'), team(3, 'TEAM 3 · REQUIREMENTS')].filter(Boolean)),
++      ...[team(1, 'SYSTEM MODEL'), team(2, 'THREAT, RISK AND COMPLIANCE'), team(3, 'REQUIREMENTS AND AUDIT')].filter(Boolean)),
+     h('div', { class: 'reviewer' }, h('span', { class: 'avatar', 'aria-hidden': 'true' }, (reviewer.name || '?').slice(0, 1).toUpperCase()),
+       h('div', {}, h('div', { class: 'reviewer-name' }, reviewer.ready ? reviewer.name : 'No reviewer name',
+         reviewer.ready ? h('span', { class: 'reviewer-role' }, ' / unverified') : null), chainEl())),
+diff --git a/frontend/js/views/board.js b/frontend/js/views/board.js
+index e5bbd36..638fb44 100644
+--- a/frontend/js/views/board.js
++++ b/frontend/js/views/board.js
+@@ -37,7 +37,7 @@ export default async function render(root, ctx) {
+   const teamSpans = [1, 2, 3].map((t) => [t, steps.filter((s) => s.team === t).length]);
+   const firstOfTeam = new Set([1, 2, 3].map((t) => steps.find((s) => s.team === t).step));
+   const head = h('thead', {},
+-    h('tr', { class: 'teams' }, h('th', { scope: 'col' }, ''), teamSpans.map(([t, span]) => h('th', { scope: 'colgroup', colspan: String(span), class: 'team-edge' }, `Team ${t}`))),
++    h('tr', { class: 'teams' }, h('th', { scope: 'col' }, ''), teamSpans.map(([t, span]) => h('th', { scope: 'colgroup', colspan: String(span), class: 'team-edge' }, ({ 1: 'System model', 2: 'Threat, risk, compliance', 3: 'Requirements and audit' }[t])))),
+     h('tr', {}, h('th', { scope: 'col' }, 'Use case'), steps.map((s) => h('th', { scope: 'col', class: firstOfTeam.has(s.step) ? 'team-edge' : '' }, s.label.replace(/ Agent$/, '')))));
+   const body = h('tbody', {}, ov.usecases.map((u) => h('tr', {},
+     h('th', { scope: 'row' }, h('div', {}, u.usecase_id), h('div', { class: 'cell-sub' }, u.title || ''),
+diff --git a/frontend/js/views/sr.js b/frontend/js/views/sr.js
+index 4230902..09ce6f3 100644
+--- a/frontend/js/views/sr.js
++++ b/frontend/js/views/sr.js
+@@ -8,7 +8,7 @@ import { keys } from '../shell.js';
+ import { srStructure } from '../artefacts.js';
+ 
+ const NS = 'http://www.w3.org/2000/svg';
+-const TEAM = { team1: 'Team 1', team2: 'Team 2', team3: 'Team 3' };
++const TEAM = { team1: 'Agents 1 to 4', team2: 'Agents 5 to 7', team3: 'Agents 8 to 10' };
+ 
+ function s(tag, attrs = {}, ...children) {
+   const node = document.createElementNS(NS, tag);
+@@ -218,7 +218,7 @@ function sections(d) {
+   out.threat = ['Threat', h('div', {}, d.threats.map((t) => h('div', { class: 'sr-block' }, h('h4', {}, `${t.id} · ${t.scenario}`),
+     kv([['STRIDE', list(t.stride)], ['Attack vector', t.attack_vector], ['Why it applies', t.applicability_reason],
+       ['Catalogue', t.citation || list((t.references || []).map((r) => `${r.source} ${r.reference_id}`))],
+-      ['Team 2 id', h('span', { class: 'mono small' }, t.team2_tid)], ['Validation', t.validation_status],
++      ['Threat key', h('span', { class: 'mono small' }, t.team2_tid)], ['Validation', t.validation_status],
+       ['Approved', t.approved_by ? `${t.approved_by} · ${when(t.approved_at)}` : '—']]))),
+     src(d.sources.threats))];
+   out.risk = ['Risk', h('div', {}, d.risks.map((r) => h('div', { class: 'sr-block' }, h('h4', {}, `${r.threat_id} · ${r.risk_id || ''}`),
+@@ -251,7 +251,7 @@ function sections(d) {
+     h('h4', { class: 'mt-3' }, 'Human approvals behind this SR'),
+     h('ol', { class: 'sr-approvals' }, d.trace.approvals.map((e) => h('li', {}, badge(e.team === 'team1' ? 'neutral' : 'warn', TEAM[e.team] || e.team),
+       ` ${e.event} · ${e.artefact_type}${e.subject ? ` ${e.subject}` : ''} v${e.version} · ${e.actor} · ${when(e.at)} `, h('span', { class: 'faint mono small' }, `#${e.seq}`))),
+-    d.review.status ? h('li', {}, badge('ok', 'Team 3'), ` review · ${d.review.status}${d.review.approved_by ? ` by ${d.review.approved_by}` : ' (not decided yet)'}`) : null),
++    d.review.status ? h('li', {}, badge('ok', 'Agents 8 to 10'), ` review · ${d.review.status}${d.review.approved_by ? ` by ${d.review.approved_by}` : ' (not decided yet)'}`) : null),
+     src(d.sources.trace))];
+   out.issues = [`Consistency issues (${d.issues.length})`, h('div', {},
+     d.issues.length ? d.issues.map((i) => h('div', { class: 'sr-block' }, h('div', { class: 'row' }, h('strong', {}, i.id), risk(i.severity), badge('neutral', `${i.check} · ${i.kind}`), status(i.status)),
+diff --git a/frontend/js/views/start.js b/frontend/js/views/start.js
+index 06e632d..87184b4 100644
+--- a/frontend/js/views/start.js
++++ b/frontend/js/views/start.js
+@@ -5,7 +5,7 @@ import { get, PIPE } from '../api.js';
+ import { reviewer, prefs } from '../store.js';
+ import { refreshChain } from '../shell.js';
+ 
+-const STEP_AT = { 8: 'Team 1 done (assets)', 11: 'Threats', 13: 'Risks', 15: 'Compliance', 21: 'Requirements', 23: 'Trace and audit', 25: 'Consistency (TARA done)' };
++const STEP_AT = { 8: 'System model done (assets)', 11: 'Threats', 13: 'Risks', 15: 'Compliance', 21: 'Requirements', 23: 'Trace and audit', 25: 'Consistency (TARA done)' };
+ const stepName = (n) => STEP_AT[n] || `step ${n}`;
+ 
+ export default async function render(root, ctx) {
+@@ -24,22 +24,22 @@ export default async function render(root, ctx) {
+   };
+   root.append(
+     h('div', { class: 'page-head' }, h('div', {}, h('h1', {}, 'TARA sessions'),
+-      h('p', {}, 'One console over the orchestrator for all three teams: Team 1 builds the system model (steps 0 to 8), Team 2 proposes threats, risks and compliance (10 to 15), Team 3 writes requirements, the trace and audit report and the consistency check (20 to 25).'))),
++      h('p', {}, 'One console for the whole pipeline: the system model (steps 0 to 8), threats, risks and compliance (10 to 15), requirements, the trace and audit report and the consistency check (20 to 25).'))),
+     h('section', { class: 'panel pad stack' },
+       h('form', { class: 'reviewer-form', onsubmit: save },
+         field('Your name, recorded on every decision', input, 'Login is off on this server, so the name is recorded as typed and marked "(unverified)".', 'reviewer-name'),
+         h('button', { class: 'btn primary', type: 'submit' }, icon('user'), 'Use this name')),
+       healthBox),
+     h('section', { class: 'section' }, h('header', {}, h('h2', {}, 'Sessions'),
+-      h('p', {}, 'Sessions where Team 1 handed over at least one use case. Open one, then choose a use case.')), holder),
++      h('p', {}, 'Sessions where the system model is finished for at least one use case. Open one, then choose a use case.')), holder),
+   );
+ 
+   get(`${PIPE}/health`).then((hl) => {
+     const dot = (ok) => h('span', { class: `dot ${ok ? 'ok' : 'bad'}`, 'aria-hidden': 'true' });
+     clear(healthBox).append(
+       h('span', {}, dot(hl.database === 'ok'), `Database ${hl.database === 'ok' ? 'connected' : hl.database}`),
+-      h('span', {}, dot(hl.kb_entries > 0), `Team 1 knowledge base: ${hl.kb_entries ?? 'missing'} entries`),
+-      h('span', {}, dot(hl.threat_patterns > 0), `Team 2 knowledge base: ${hl.threat_patterns ?? 'not loaded'} threat patterns`),
++      h('span', {}, dot(hl.kb_entries > 0), `Security knowledge base: ${hl.kb_entries ?? 'missing'} entries`),
++      h('span', {}, dot(hl.threat_patterns > 0), `Threat pattern knowledge base: ${hl.threat_patterns ?? 'not loaded'} threat patterns`),
+       h('span', {}, dot(hl.llm === 'ok'), `Model ${hl.model}: ${hl.llm === 'ok' ? 'ready' : hl.llm}`),
+       h('span', {}, dot(hl.auth_enabled), hl.auth_enabled ? 'Login on' : 'Login off (names unverified)'));
+   }).catch((err) => { clear(healthBox).append(notice('error', err.message)); });
+@@ -51,7 +51,7 @@ export default async function render(root, ctx) {
+   }
+   const open = (row) => { prefs.session = row.id; prefs.useCase = ''; refreshChain(); ctx.go('step', { step: 'usecase' }); };
+   if (!data.sessions.length) {
+-    clear(holder).append(notice('info', 'No session has reached Team 1\'s handoff yet. Run Team 1\'s steps first (tools/elicit.py).'));
++    clear(holder).append(notice('info', 'No session has finished the system model yet. Run the first four steps first (tools/elicit.py).'));
+     return;
+   }
+   const tbl = table([
+diff --git a/frontend/js/views/step.js b/frontend/js/views/step.js
+index 8b52fc3..759a203 100644
+--- a/frontend/js/views/step.js
++++ b/frontend/js/views/step.js
+@@ -28,7 +28,7 @@ function useCaseChooser(ctx) {
+   const ucs = ctx.overview.usecases;
+   return h('section', { class: 'stack' },
+     h('div', { class: 'page-head' }, h('div', {}, h('h1', {}, '2 · Use case'),
+-      h('p', {}, `Team 1 generated ${ucs.length} use case${ucs.length === 1 ? '' : 's'} from the item definition. Choose one: the agents after this (3 System model to 10 Consistency) then work on it, each one once the one before it is approved. You can change the use case here at any time.`))),
++      h('p', {}, `${ucs.length} use case${ucs.length === 1 ? ' was' : 's were'} generated from the item definition. Choose one: the agents after this (3 System model to 10 Consistency) then work on it, each one once the one before it is approved. You can change the use case here at any time.`))),
+     h('div', { class: 'uc-cards', role: 'group', 'aria-label': 'Generated use cases' }, ucs.map((u) => {
+       const st = u.steps.find((c) => c.step === 'usecase') || {};
+       const done = u.steps.filter((c) => c.status === 'approved').length;
+@@ -141,10 +141,10 @@ export default async function render(root, ctx) {
+     if (!isLatest && art) { bar.append(h('span', { class: 'small muted' }, 'An older version: read only.'), h('a', { class: 'btn sm', href: `#/step?uc=${uc || ''}&step=${step}` }, 'Show the newest')); return; }
+     if (d.runnable && st.can_run) {
+       const b = h('button', { class: 'btn primary', type: 'button', onclick: () => runAgent(b) }, icon('play'), st.status === 'not_started' ? 'Run the agent' : 'Run the agent again');
+-      bar.append(b, h('span', { class: 'small muted' }, `Uses ${d.team === 1 ? 'Team 1' : d.team === 2 ? 'Team 2' : 'Team 3'}'s agent and the local model; the output is a draft until someone approves it.`));
++      bar.append(b, h('span', { class: 'small muted' }, 'Uses the local model; the output is a draft until someone approves it.'));
+     } else if (!reviewing) {
+       bar.append(h('span', { class: 'small muted' }, st.status === 'approved' ? `Approved. ${d.unlocks ? `Unlocks: ${d.unlocks}.` : ''}`
+-        : (d.runnable ? `Cannot run yet: ${d.gate_hint}` : 'This step starts from an engineer\'s description and questions in Team 1\'s elicitation tool.')));
++        : (d.runnable ? `Cannot run yet: ${d.gate_hint}` : 'This step starts from an engineer\'s description and questions in the elicitation tool.')));
+     }
+     if (reviewing) {
+       if (decidable) {
+@@ -168,7 +168,7 @@ export default async function render(root, ctx) {
+   drawBar(d.job);
+ 
+   // ---------------------------------------------------------------- content
+-  if (!art) { root.append(h('div', { class: 'empty' }, h('h3', {}, 'No output yet'), h('p', {}, d.runnable ? 'Run the agent to produce a draft.' : 'Team 1\'s elicitation produces this step.'))); return; }
++  if (!art) { root.append(h('div', { class: 'empty' }, h('h3', {}, 'No output yet'), h('p', {}, d.runnable ? 'Run the agent to produce a draft.' : 'The elicitation tool produces this step.'))); return; }
+   let names = {};
+   const threats = {};
+   if (['threat', 'risk', 'compliance', 'requirement'].includes(step)) {
+@@ -183,12 +183,16 @@ export default async function render(root, ctx) {
+       for (const x of (t.artefact && t.artefact.content.threats) || []) threats[x.id] = x;
+     } catch { /* the structure then shows the threat ids only */ }
+   }
++  const tables = {};  // the rating tables and the rule base are fetched once per screen
+   const ctl = {
+     step, uc, sid, decidable, names, dec, threats,
+     changed: () => drawBar(null),
+     keys: (fn) => keys.set(fn),
+     preview: (decision) => post(`${sessionPath(sid)}/steps/risk/preview`, decision, { query: { usecase_id: uc } }),
+-    ratings: () => get('/api/v1/pipeline/ratings'),
++    ratings: () => (tables.ratings = tables.ratings || get('/api/v1/pipeline/ratings')),
++    rules: () => (tables.rules = tables.rules || get('/api/v1/pipeline/rules')),
++    reassess: (body) => post(`${sessionPath(sid)}/steps/risk/reassess`, body, { query: { usecase_id: uc } }),
++    reload: () => ctx.rerender(),
+   };
+   const content = art.content || {};
+   const view = RENDER[step] ? await RENDER[step](content, ctl, art) : null;
+diff --git a/frontend/js/views/timeline.js b/frontend/js/views/timeline.js
+index 6064d32..aee94c1 100644
+--- a/frontend/js/views/timeline.js
++++ b/frontend/js/views/timeline.js
+@@ -14,7 +14,7 @@ const EVENT = {
+   clarification_answered: 'Engineer answered', elicitation_finalised: 'Questions finished', agent_started: 'Agent started',
+   agent_output: 'Agent wrote a draft', artefact_versioned: 'New version (item decisions)', human_approval: 'Approved',
+   human_rejection: 'Rejected', usecases_discovered: 'Use cases found', usecase_complete: 'Use case handed over',
+-  pipeline_complete: 'Team 1 handed over', tara_complete: 'TARA complete', revert: 'Reverted',
++  pipeline_complete: 'System model handed over', tara_complete: 'TARA complete', revert: 'Reverted',
+ };
+ const TEAM_TONE = { 1: 'neutral', 2: 'warn', 3: 'accent' };
+ const stepOf = (e) => STEP_OF[e.artefact_type] || e.artefact_type || '';
+@@ -52,7 +52,7 @@ export default async function render(root, ctx) {
+   root.append(h('div', { class: 'filter-bar section' },
+     selectBox({ id: 'tl-order', label: 'Order', compact: true, value: st.order, options: [{ value: 'asc', label: 'Oldest first (as it happened)' }, { value: 'desc', label: 'Newest first' }], onChange: (x) => { st.order = x; draw(); } }),
+     selectBox({ id: 'tl-uc', label: 'Use case', compact: true, value: st.uc, options: [{ value: '', label: 'Every use case' }, ...ucs.map((u) => ({ value: u, label: u }))], onChange: (x) => { st.uc = x; draw(); } }),
+-    selectBox({ id: 'tl-team', label: 'Team', compact: true, value: st.team, options: [{ value: '', label: 'Every team' }, { value: '1', label: 'Team 1' }, { value: '2', label: 'Team 2' }, { value: '3', label: 'Team 3' }], onChange: (x) => { st.team = x; draw(); } }),
++    selectBox({ id: 'tl-team', label: 'Stage', compact: true, value: st.team, options: [{ value: '', label: 'Every stage' }, { value: '1', label: 'System model' }, { value: '2', label: 'Threat, risk, compliance' }, { value: '3', label: 'Requirements and audit' }], onChange: (x) => { st.team = x; draw(); } }),
+     selectBox({ id: 'tl-step', label: 'Agent', compact: true, value: st.step, options: [{ value: '', label: 'Every agent' }, ...['item_definition', 'usecase', 'modelling', 'asset', 'threat', 'risk', 'compliance', 'requirement', 'trace_audit', 'consistency'].map((s) => ({ value: s, label: `${agentOf(s).n} · ${agentOf(s).label}` }))], onChange: (x) => { st.step = x; draw(); } }),
+     selectBox({ id: 'tl-who', label: 'Who', compact: true, value: st.who, options: [{ value: '', label: 'Anyone' }, { value: 'person', label: 'People' }, { value: 'script', label: 'Rehearsal script' }, { value: 'agent', label: 'Agents and tools' }], onChange: (x) => { st.who = x; draw(); } }),
+     toggle, h('span', { class: 'grow' }), count,

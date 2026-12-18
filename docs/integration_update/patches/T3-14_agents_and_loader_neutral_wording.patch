@@ -1,0 +1,591 @@
+# Patch T3-14_agents_and_loader_neutral_wording
+# Owner: Team 3
+# Problem: Neutral wording in the Requirement, Trace/Audit and Consistency agents and the loader (reasons, proposed fixes, report, error messages). Needed for no team names on screen.
+# Apply from the repository root: git apply --ignore-whitespace T3-14_agents_and_loader_neutral_wording.patch (check first with --check)
+
+diff --git a/app/agents/consistency_agent.py b/app/agents/consistency_agent.py
+index 355f4e8..f7c5d72 100644
+--- a/app/agents/consistency_agent.py
++++ b/app/agents/consistency_agent.py
+@@ -446,7 +446,7 @@ class ConsistencyAgent(BaseAgent):
+                       "approved threat.",
+                       "; ".join(f"diagram.data_flows[{f['id']}] {f.get('source')}→{f.get('destination')}"
+                                 for f in flows) + f" carry {carried}; threats target none of them",
+-                      "Ask Team 2 to analyse this boundary crossing, or record why it is out of scope.",
++                      "Ask for this boundary crossing to be analysed in the threat step, or record why it is out of scope.",
+                       elements=[f["id"] for f in flows],
+                       why=("; ".join(reasons) if reasons else
+                            "crosses a trust boundary, but carries no command or credential and no other use case "
+@@ -497,8 +497,8 @@ class ConsistencyAgent(BaseAgent):
+                                   f"{t['id']} is a STRIDE-{s} threat (violates {need}) on {aid} '{a.get('name')}', "
+                                   f"but the asset table does not list {need} for it.",
+                                   f"threats[{t['id']}].stride={t.get('stride')}; assets[{aid}].attributes={sorted(attrs)}",
+-                                  f"Either add {need} to {aid}'s security attributes (Team 1), or re-classify the "
+-                                  "threat (Team 2).",
++                                  f"Either add {need} to {aid}'s security attributes in the asset table, or re-classify the "
++                                  "threat.",
+                                   why=f"{t['id']} is rated {lvl}: " + ("a High risk rests on a property the asset "
+                                       "does not claim" if high else "the mismatch matters less below High"))
+ 
+@@ -583,12 +583,12 @@ class ConsistencyAgent(BaseAgent):
+             self._add("C11", "missing_data", "low", no_sev,
+                       f"{len(no_sev)} of {len(ctx['assets'])} assets have no damage-scenario severity.",
+                       "assets[*].damage_scenarios[*].severity empty for " + ", ".join(no_sev),
+-                      "Team 1 to rate the damage scenarios; Team 3 uses Team 2's risk impact meanwhile and "
++                      "Rate the damage scenarios in the asset table; the requirements use the risk impact meanwhile and "
+                       "invents none.")
+         no_ref = [t["id"] for t in ctx["threat_list"] if not t.get("references")]
+         if no_ref:
+             self._add("C11", "missing_data", "medium", no_ref, "Threats without a catalogue reference (SRS §3.4 citations).",
+-                      f"threats[{', '.join(no_ref)}].references empty", "Team 2 to cite a CAPEC/ATT&CK/CWE entry.")
++                      f"threats[{', '.join(no_ref)}].references empty", "Cite a CAPEC/ATT&CK/CWE entry for each threat.")
+ 
+     # ── C12: Team 3's own requirements ──────────────────────────────
+ 
+@@ -695,7 +695,7 @@ class ConsistencyAgent(BaseAgent):
+             self._add("C13", "cross_usecase", "medium", list(dict.fromkeys(attr_ids)),
+                       f"{len(attr_rows)} asset(s) have different security attributes in another use case.",
+                       "; ".join(attr_rows),
+-                      "Team 1 to agree one set of attributes per asset across the product, or record why the "
++                      "Agree one set of attributes per asset across the product, or record why the "
+                       "use case changes them.",
+                       why="the same data cannot need a property in one use case and not in another without a "
+                           "reason; C7 and severity depend on it", conf="name")
+@@ -705,7 +705,7 @@ class ConsistencyAgent(BaseAgent):
+                       f"{len(risk_rows)} threat(s) of the same STRIDE type on the same asset are rated differently "
+                       "in another use case.",
+                       "; ".join(risk_rows),
+-                      "Team 2 to confirm each difference is intended (different attack path or feasibility), "
++                      "Confirm each difference is intended (different attack path or feasibility), "
+                       "or align the ratings.",
+                       why=("a treatment differs, or ratings are two or more levels apart" if sev == "medium" else
+                            "one level apart; can be a real difference in feasibility between use cases"),
+diff --git a/app/agents/requirement_agent.py b/app/agents/requirement_agent.py
+index 4d13c39..cf4c91b 100644
+--- a/app/agents/requirement_agent.py
++++ b/app/agents/requirement_agent.py
+@@ -350,7 +350,7 @@ class RequirementAgent(BaseAgent):
+             kb_citation=citation,
+             rationale=(f"{tid} ({stride}) on {', '.join(asset_ids)} is rated {risk.get('risk_level')} "
+                        f"and treated by {treatment}"
+-                       + (f"; Team 2 rule {m.get('rule_id')} requires {m.get('required_resistance')}" if m else "")
++                       + (f"; compliance rule {m.get('rule_id')} requires {m.get('required_resistance')}" if m else "")
+                        + "."),
+             wording_source=source,
+             wording_note=note,
+@@ -388,7 +388,7 @@ class RequirementAgent(BaseAgent):
+         confs = [c for c in [threat.get("confidence")] + [a.get("confidence") for a in assets]
+                  if isinstance(c, (int, float))]
+         lowest = min(confs) if confs else 1.0
+-        factor("inputs", 0.5 + 0.5 * lowest, f"Team 1 rated its threat/asset at {lowest:.2f}")
++        factor("inputs", 0.5 + 0.5 * lowest, f"the earlier steps rated its threat and asset at {lowest:.2f}")
+         if self.use_llm:
+             if source == "failed":
+                 factor("ai_wording", 0.0, "the AI could not write wording that passes the checks")
+diff --git a/app/agents/trace_audit_agent.py b/app/agents/trace_audit_agent.py
+index 67ac027..154dea2 100644
+--- a/app/agents/trace_audit_agent.py
++++ b/app/agents/trace_audit_agent.py
+@@ -218,8 +218,8 @@ class TraceAuditAgent(BaseAgent):
+             links={"forward": forward, "backward": backward}, version_checks=checks, chains=chains,
+             counts=counts, trace_complete=trace_complete, confidence=round(max(confidence, 0.0), 4),
+             ai_rationale=(f"{len(rows)} trace row(s) ({counts['complete_rows']} complete), {len(orphans)} orphan(s), "
+-                          f"{bad_versions} version problem(s); Team 1 chain {chains[0].status}, "
+-                          f"Team 2 chain {chains[1].status}. All computed in code"
++                          f"{bad_versions} version problem(s); chain of agents 1 to 4 {chains[0].status}, "
++                          f"chain of agents 5 to 7 {chains[1].status}. All computed in code"
+                           + ("; the model drafted the executive summary." if self.use_llm else "; no model used.")),
+         )
+         facts = self._summary_facts(record, risk_list)
+@@ -249,7 +249,7 @@ class TraceAuditAgent(BaseAgent):
+                  f"- orphans: {c['orphans']}" + "".join(f"; {k} without link: {', '.join(v)}" for k, v in kinds.items()),
+                  f"- version problems: {c['version_problems']}",
+                  f"- traceability complete: {'yes' if rec.trace_complete else 'no'}"]
+-        lines += [f"- {ch.team} audit chain: {ch.status} ({ch.summary})" for ch in rec.chains]
++        lines += [f"- audit chain of {({'team1': 'agents 1 to 4', 'team2': 'agents 5 to 7'}).get(ch.team, ch.team)}: {ch.status} ({ch.summary})" for ch in rec.chains]
+         lines += ["- expert sign-off: pending"]
+         return "\n".join(lines)
+ 
+@@ -263,7 +263,7 @@ class TraceAuditAgent(BaseAgent):
+         return (f"{c['requirements']} proposed requirements trace to {c['threats']} approved threats on "
+                 f"{c['assets']} assets; {c['complete_rows']} of {c['rows']} trace rows are complete. "
+                 f"Orphans: {orphan_txt}. Version problems: {c['version_problems']}. "
+-                f"Team 1 audit chain {rec.chains[0].status}, Team 2 audit chain {rec.chains[1].status}. "
++                f"Audit chain of agents 1 to 4 {rec.chains[0].status}, audit chain of agents 5 to 7 {rec.chains[1].status}. "
+                 "Expert sign-off is pending.")
+ 
+     def _model_summary(self, rec: TraceabilityMatrix, facts: str) -> tuple[str, str, str]:
+@@ -350,7 +350,7 @@ class TraceAuditAgent(BaseAgent):
+     @staticmethod
+     def _team1_chain(entries: list[dict], claimed: str, session_id: str) -> ChainReport:
+         if not entries:
+-            return ChainReport(team="team1", status="not_supplied", summary="no Team 1 audit entries supplied",
++            return ChainReport(team="team1", status="not_supplied", summary="no audit entries of agents 1 to 4 supplied",
+                                claimed=claimed)
+         if not all("entry_hash" in e and "prev_hash" in e for e in entries):
+             return ChainReport(team="team1", status="not_recomputable", claimed=claimed,
+@@ -365,7 +365,7 @@ class TraceAuditAgent(BaseAgent):
+         a = self.team2_audit
+         if not a:
+             return ChainReport(team="team2", status="not_supplied",
+-                               summary="Team 2's audit chain was not supplied to this agent")
++                               summary="The audit chain of agents 5 to 7 was not supplied to this agent")
+         v, m = a.get("verification") or {}, a.get("export_membership") or {}
+         ok = bool(v.get("ok")) and bool(m.get("ok"))
+         if a.get("shared_chain"):
+@@ -413,8 +413,8 @@ class TraceAuditAgent(BaseAgent):
+               f"| Trace rows complete | {c['complete_rows']} / {c['rows']} |",
+               f"| Orphans | {c['orphans']} |",
+               f"| Version problems | {c['version_problems']} |",
+-              f"| Team 1 audit chain | {_md(rec.chains[0].summary)} |",
+-              f"| Team 2 audit chain | {_md(rec.chains[1].summary)} |",
++              f"| Audit chain, agents 1 to 4 | {_md(rec.chains[0].summary)} |",
++              f"| Audit chain, agents 5 to 7 | {_md(rec.chains[1].summary)} |",
+               f"| Traceability complete (SRS §3.5 item 8) | {'yes' if rec.trace_complete else 'no'} |",
+               f"| Confidence (computed) | {rec.confidence} |", ""]
+         L += ["## 2. Traceability matrix (asset → threat → risk → resistance → requirement)", "",
+@@ -443,11 +443,11 @@ class TraceAuditAgent(BaseAgent):
+               for v in rec.version_checks]
+         L += ["", "## 6. Audit chains (verified separately)", ""]
+         for ch in rec.chains:
+-            L.append(f"- **{ch.team}**: {ch.status} — {_md(ch.summary)}"
++            L.append(f"- **{ {'team1': 'agents 1 to 4', 'team2': 'agents 5 to 7'}.get(ch.team, ch.team) }**: {ch.status} — {_md(ch.summary)}"
+                      + (f" (claimed: {_md(ch.claimed)})" if ch.claimed else ""))
+-        L += ["", "## 7. Decision log", "", "| Team | Seq | Event | Actor | Artefact | Version | Subject | At |",
++        L += ["", "## 7. Decision log", "", "| Agents | Seq | Event | Actor | Artefact | Version | Subject | At |",
+               "|---|---|---|---|---|---|---|---|"]
+-        L += [f"| {d['team']} | {_md(d['seq'])} | {d['event']} | {_md(d['actor'])} | {_md(d['artefact_type'])} | "
++        L += [f"| { {'team1': '1 to 4', 'team2': '5 to 7'}.get(d['team'], d['team']) } | {_md(d['seq'])} | {d['event']} | {_md(d['actor'])} | {_md(d['artefact_type'])} | "
+               f"{_md(d['version'])} | {_md(d.get('subject') or d.get('usecase_id'))} | {_md(d['at'])} |"
+               for d in rec.decision_log]
+         L += ["", "Approver names are reproduced as recorded.", "",
+diff --git a/team3/loader/__init__.py b/team3/loader/__init__.py
+index 6feb99a..dab4f2e 100644
+--- a/team3/loader/__init__.py
++++ b/team3/loader/__init__.py
+@@ -1,8 +1,8 @@
+ """
+ Team 3 input loader.
+ 
+-Reads Team 1's approved artefacts (Option A JSON export, or Team 1's read API)
+-and Team 2's per-use-case export, checks them, and writes one self-contained
++Reads the system model's approved artefacts (Option A JSON export, or the system model's read API)
++and the threat analysis's per-use-case export, checks them, and writes one self-contained
+ input folder per use case under ``team3/input/<product>/UC-0x/``.
+ 
+ Read-only towards Team 1 and Team 2: nothing here writes outside ``team3/``.
+diff --git a/team3/loader/__main__.py b/team3/loader/__main__.py
+index a10ced8..20c16fa 100644
+--- a/team3/loader/__main__.py
++++ b/team3/loader/__main__.py
+@@ -19,7 +19,7 @@ TEAM3 = pathlib.Path(__file__).resolve().parents[1]
+ 
+ 
+ def main(argv: list[str] | None = None) -> int:
+-    ap = argparse.ArgumentParser(prog="python -m loader", description="Build team3/input/ from Team 1 and Team 2 data.")
++    ap = argparse.ArgumentParser(prog="python -m loader", description="Build team3/input/ from the earlier steps' data.")
+     ap.add_argument("--config", default=str(TEAM3 / "sources.json"))
+     ap.add_argument("--allow-broken-chain", action="store_true",
+                     help="write inputs even if an audit chain fails (the failure is recorded in the manifest)")
+diff --git a/team3/loader/build.py b/team3/loader/build.py
+index 31511b4..0d983b5 100644
+--- a/team3/loader/build.py
++++ b/team3/loader/build.py
+@@ -76,7 +76,7 @@ def cross_checks(uc: str, t1: Team1Bundle, t2: team2_format.Team2UseCase) -> lis
+     for key in TEAM1_VERSION_KEYS:
+         if key in t2.versions and t2.versions.get(key) != t1v[key]:
+             out.append(_finding("stale_team2_baseline", "error",
+-                                f"Team 2 built against {key} v{t2.versions.get(key)}, Team 1's approved {key} is v{t1v[key]}",
++                                f"Team 2 built against {key} v{t2.versions.get(key)}, the system model's approved {key} is v{t1v[key]}",
+                                 [qid(uc, key)]))
+     if t2.threats.get("asset_version") not in (None, t1v["asset"]):
+         out.append(_finding("stale_team2_baseline", "error",
+@@ -86,7 +86,7 @@ def cross_checks(uc: str, t1: Team1Bundle, t2: team2_format.Team2UseCase) -> lis
+     unknown = sorted({a for t in threats for a in t["asset_ids"] if a not in asset_ids})
+     if unknown:
+         out.append(_finding("threat_targets_unknown_asset", "error",
+-                            "Threats target asset ids that are not in Team 1's approved asset table",
++                            "Threats target asset ids that are not in the system model's approved asset table",
+                             [qid(uc, a) for a in unknown]))
+     for name, recs in (("risk", t2.risks["risks"]), ("compliance", t2.compliance["mappings"])):
+         dangling = [r["threat_id"] for r in recs if r["threat_id"] not in threat_ids]
+@@ -116,7 +116,7 @@ def cross_checks(uc: str, t1: Team1Bundle, t2: team2_format.Team2UseCase) -> lis
+     if no_sev:
+         out.append(_finding("asset_severity_missing", "warning",
+                             f"{len(no_sev)} of {len(asset_ids)} assets have no damage-scenario severity; "
+-                            "use Team 2's risk impact, never invent one",
++                            "use the threat analysis's risk impact, never invent one",
+                             [qid(uc, a) for a in no_sev]))
+     out += list(t2.notes.get("findings") or [])
+     for p in t2.notes.get("problems") or []:
+@@ -164,7 +164,7 @@ def build(cfg: dict, base_dir: pathlib.Path, allow_broken_chain: bool = False, q
+ 
+     # ── audit chains: verified once each, kept apart ──
+     if shared:
+-        # Team 2 continues Team 1's chain in the same audit_log: one chain, verified once with Team 1's rule.
++        # Team 2 continues the system model's chain in the same audit_log: one chain, verified once with the system model's rule.
+         t1cfg = cfg["team1"]
+         if t1cfg.get("kind") != "db" or (t1cfg.get("container"), t1cfg.get("database")) != (
+                 t2cfg.get("container"), t2cfg.get("database")):
+@@ -176,8 +176,8 @@ def build(cfg: dict, base_dir: pathlib.Path, allow_broken_chain: bool = False, q
+         seqs = [e["seq"] for e in t2_entries]
+         c2 = chains.ChainResult(
+             "team2", f"{t2src.source} (shared chain)", c1.ok and bool(t2_entries), len(t2_entries),
+-            (f"{len(t2_entries)} Team 2 entries (seq {min(seqs)}-{max(seqs)}) inside the shared session chain: "
+-             f"{c1.summary}") if t2_entries else "no Team 2 entries in the session's audit log",
++            (f"{len(t2_entries)} entries of agents 5 to 7 (seq {min(seqs)}-{max(seqs)}) inside the shared session chain: "
++             f"{c1.summary}") if t2_entries else "no entries of agents 5 to 7 in the session's audit log",
+             c1.first_broken_seq, list(c1.problems))
+         full_log = None
+     else:
+@@ -207,9 +207,9 @@ def build(cfg: dict, base_dir: pathlib.Path, allow_broken_chain: bool = False, q
+             membership = chains.team2_export_membership(t2.audit["entries"], full_log)
+             if not membership["ok"] and not allow_broken_chain:
+                 raise LoaderError(f"{folder / 'audit_trail.json'}: {len(membership['missing_seqs'])} exported entries are "
+-                                  f"not in Team 2's verified chain (seqs {membership['missing_seqs'][:10]})")
++                                  f"not in the threat analysis's verified chain (seqs {membership['missing_seqs'][:10]})")
+         if t2.session_id != t1.session_id:
+-            raise LoaderError(f"{where}: Team 2 session {t2.session_id!r} is not Team 1's {t1.session_id!r}")
++            raise LoaderError(f"{where}: Team 2 session {t2.session_id!r} is not the system model's {t1.session_id!r}")
+ 
+         arts = _qualify_team1(uc, t1.usecases[uc])
+         versions = dict(t1.versions[uc]) | {k: t2.versions[k] for k in ("threat", "risk", "compliance")}
+@@ -245,7 +245,7 @@ def build(cfg: dict, base_dir: pathlib.Path, allow_broken_chain: bool = False, q
+             "product": cfg["product"],
+             "session_id": t1.session_id,
+             "usecase_id": uc,
+-            "sources": ({"team1": t1.source, "team2": where, "audit_chain": "shared (Team 1 + Team 2)"} if shared else
++            "sources": ({"team1": t1.source, "team2": where, "audit_chain": "shared (agents 1 to 7)"} if shared else
+                         {"team1": t1.source, "team2_export": where, "team2_state": t2cfg["state_file"]}),
+             "versions": versions,
+             "approvals": {"team1": t1.approvals[uc],
+diff --git a/team3/loader/team1_source.py b/team3/loader/team1_source.py
+index 714e713..bda9707 100644
+--- a/team3/loader/team1_source.py
++++ b/team3/loader/team1_source.py
+@@ -3,14 +3,14 @@ Team 1 inputs — read-only.
+ 
+ Two sources, same result (:class:`Team1Bundle`):
+ 
+-* :class:`ExportSource` — Team 1's "Option A" JSON export of one session
++* :class:`ExportSource` — the system model's "Option A" JSON export of one session
+   (``session_<id>/item_definition.json``, ``audit_trail.json``,
+   ``UC-0N/{usecase,diagrams,assets,versions}.json``). Used for the demo.
+-* :class:`ApiSource` — Team 1's read API (HTTP GET only):
++* :class:`ApiSource` — the system model's read API (HTTP GET only):
+   ``/api/v1/sessions/{id}/usecases``, ``/artefacts/{step}?usecase_id=``, ``/audit``.
+-* :class:`DbSource` — a Postgres copy of Team 1's database (Team 3's ``team3_demo_db``, restored
+-  from Team 1's dump by ``tools/demo_db.ps1``, or ``team3-pipeline-db``/``trc_session_team2``, the
+-  session database that also holds Team 2's rows). SELECT only, inside ``BEGIN READ ONLY … ROLLBACK``,
++* :class:`DbSource` — a Postgres copy of the system model's database (Team 3's ``team3_demo_db``, restored
++  from the system model's dump by ``tools/demo_db.ps1``, or ``team3-pipeline-db``/``trc_session_team2``, the
++  session database that also holds the threat analysis's rows). SELECT only, inside ``BEGIN READ ONLY … ROLLBACK``,
+   through ``psql`` in the container, so no driver is needed and the password stays in the container.
+ 
+ Approval is proven, not assumed. The ``approval_status`` stored *inside* an
+@@ -38,7 +38,7 @@ from .ids import USECASE_RE, check_format
+ 
+ #: Team 1 artefact kinds -> the `artefact_type` its audit log uses.
+ AUDIT_TYPE = {"item_definition": "item_definition", "usecase": "usecase", "diagrams": "diagram", "assets": "asset"}
+-#: Team 1 API step names.
++#: System model API step names.
+ API_STEP = {"item_definition": "item_definition", "usecase": "usecase", "diagrams": "modelling", "assets": "asset"}
+ 
+ 
+@@ -56,11 +56,11 @@ class Team1Bundle:
+ 
+ def _read_json(path: pathlib.Path) -> dict:
+     if not path.is_file():
+-        raise LoaderError(f"Team 1 export: missing file {path}")
++        raise LoaderError(f"System model export: missing file {path}")
+     try:
+         return json.loads(path.read_text(encoding="utf-8"))
+     except json.JSONDecodeError as exc:
+-        raise LoaderError(f"Team 1 export: {path} is not valid JSON ({exc})") from exc
++        raise LoaderError(f"System model export: {path} is not valid JSON ({exc})") from exc
+ 
+ 
+ def find_approval(entries: list[dict], kind: str, usecase_id: Optional[str], version: int, where: str) -> dict:
+@@ -75,14 +75,14 @@ def find_approval(entries: list[dict], kind: str, usecase_id: Optional[str], ver
+     approvals = [e for e in mine if e.get("event_type") == "human_approval"
+                  and (e.get("detail") or e.get("detail_json") or {}).get("version") == version]
+     if not approvals:
+-        raise LoaderError(f"{where}: no human_approval in Team 1's audit log for {atype} "
++        raise LoaderError(f"{where}: no human_approval in the audit log for {atype} "
+                           f"{usecase_id or ''} v{version} — refusing an unapproved artefact")
+     approval = approvals[-1]
+     newer = [e for e in mine if e.get("event_type") == "human_approval"
+              and (e.get("detail") or e.get("detail_json") or {}).get("version", 0) > version]
+     if newer:
+         raise LoaderError(f"{where}: {atype} v{version} is stale — the audit log approves a newer version "
+-                          f"(seq {newer[-1].get('seq')}). Re-export from Team 1.")
++                          f"(seq {newer[-1].get('seq')}). Re-export the system model.")
+     rejected_after = [e for e in mine if e.get("event_type") == "human_rejection"
+                       and (e.get("seq") or 0) > (approval.get("seq") or 0)]
+     if rejected_after:
+@@ -92,14 +92,14 @@ def find_approval(entries: list[dict], kind: str, usecase_id: Optional[str], ver
+ 
+ 
+ class ExportSource:
+-    """Team 1's Option A export folder for one session."""
++    """the system model's Option A export folder for one session."""
+ 
+     def __init__(self, session_dir: str | pathlib.Path):
+         self.dir = pathlib.Path(session_dir)
+ 
+     def load(self, usecase_ids: list[str]) -> Team1Bundle:
+         if not self.dir.is_dir():
+-            raise LoaderError(f"Team 1 export folder not found: {self.dir}")
++            raise LoaderError(f"System model export folder not found: {self.dir}")
+         audit = _read_json(self.dir / "audit_trail.json")
+         entries = audit.get("entries")
+         if not isinstance(entries, list) or not entries:
+@@ -117,7 +117,7 @@ class ExportSource:
+             check_format("use case", uc, USECASE_RE, "requested use cases")
+             ucdir = self.dir / uc
+             if not ucdir.is_dir():
+-                raise LoaderError(f"Team 1 export has no folder for {uc}: {ucdir}")
++                raise LoaderError(f"System model export has no folder for {uc}: {ucdir}")
+             arts = {k: _read_json(ucdir / f"{k}.json") for k in ("usecase", "diagrams", "assets")}
+             v = _read_json(ucdir / "versions.json")
+             for k, art in arts.items():
+@@ -141,7 +141,7 @@ class ExportSource:
+ 
+ 
+ class ApiSource:
+-    """Team 1's read API. GET only; ``fetch`` is injectable for tests."""
++    """the system model's read API. GET only; ``fetch`` is injectable for tests."""
+ 
+     def __init__(self, base_url: str, session_id: str, fetch: Optional[Callable[[str], dict]] = None,
+                  timeout: float = 30.0):
+@@ -156,7 +156,7 @@ class ApiSource:
+             with urllib.request.urlopen(req, timeout=self.timeout) as resp:  # noqa: S310 (local API)
+                 return json.loads(resp.read().decode("utf-8"))
+         except Exception as exc:  # noqa: BLE001
+-            raise LoaderError(f"Team 1 API GET {url} failed: {exc}") from exc
++            raise LoaderError(f"System model API GET {url} failed: {exc}") from exc
+ 
+     def _url(self, path: str, **query) -> str:
+         q = {k: v for k, v in query.items() if v is not None}
+@@ -168,8 +168,8 @@ class ApiSource:
+         art = payload.get("artefact") or {}
+         # This route returns the newest artefact of ANY status; only an approved one is accepted.
+         if art.get("approval_status") != "approved":
+-            raise LoaderError(f"Team 1 API: newest {kind} for {usecase_id or 'session'} is "
+-                              f"{art.get('approval_status')!r}, not approved — approve it in Team 1 first")
++            raise LoaderError(f"System model API: newest {kind} for {usecase_id or 'session'} is "
++                              f"{art.get('approval_status')!r}, not approved — approve it first")
+         content = dict(art.get("content") or {})
+         content.setdefault("version", art.get("version"))
+         return content
+@@ -201,7 +201,7 @@ _SAFE = re.compile(r"^[A-Za-z0-9_.:-]+$")
+ 
+ class DbSource:
+     """
+-    Team 1's tables in a Postgres container. Reads the newest APPROVED row of each artefact and the
++    the system model's tables in a Postgres container. Reads the newest APPROVED row of each artefact and the
+     session's audit log; returns exactly what the export has (the export is these rows' content_json).
+     ``query`` is injectable for tests: it takes SQL and returns the parsed JSON of its single result.
+     """
+@@ -214,7 +214,7 @@ class DbSource:
+         if database is not None and not _SAFE.match(str(database)):
+             raise LoaderError(f"team1.database {database!r} has characters that are not allowed")
+         self.container, self.session_id, self.timeout, self.database = container, session_id, timeout, database
+-        self._query = query or psql.runner(container, database, timeout, label="Team 1 database",
++        self._query = query or psql.runner(container, database, timeout, label="Session database",
+                                            hint="is it running? docker start " + container)
+ 
+     def _approved_row(self, kind: str, usecase_id: Optional[str]) -> dict:
+@@ -224,25 +224,25 @@ class DbSource:
+             f"FROM {DB_TABLE[kind]} WHERE session_id = '{self.session_id}'{uc_filter} "
+             f"AND approval_status = 'approved' ORDER BY version DESC LIMIT 1) t")
+         if not row:
+-            raise LoaderError(f"Team 1 database: no approved {kind} for {usecase_id or 'the session'} in "
++            raise LoaderError(f"Session database: no approved {kind} for {usecase_id or 'the session'} in "
+                               f"session {self.session_id}")
+         content = dict(row.get("content_json") or {})
+         if content.get("version") != row.get("version"):
+-            raise LoaderError(f"Team 1 database: {kind} {usecase_id or ''} row is v{row.get('version')} but its "
++            raise LoaderError(f"Session database: {kind} {usecase_id or ''} row is v{row.get('version')} but its "
+                               f"content says v{content.get('version')}")
+         return content
+ 
+     def load(self, usecase_ids: list[str]) -> Team1Bundle:
+         if not self._query(f"SELECT to_json(count(*)) FROM tara_sessions WHERE id = '{self.session_id}'"):
+-            raise LoaderError(f"Team 1 database ({self.container}): no session {self.session_id}")
++            raise LoaderError(f"Session database ({self.container}): no session {self.session_id}")
+         rows = self._query(
+             "SELECT coalesce(json_agg(row_to_json(a) ORDER BY seq), '[]'::json) FROM (SELECT seq, id, "
+             "event_type, actor, artefact_type, artefact_id, detail_json AS detail, llm_provider, llm_model, "
+             "prompt_template_v, prev_hash, entry_hash, created_at FROM audit_log "
+             f"WHERE session_id = '{self.session_id}') a") or []
+         if not rows:
+-            raise LoaderError(f"Team 1 database: session {self.session_id} has no audit entries")
+-        for e in rows:   # Postgres trims trailing microsecond zeros; write them the way Team 1's export does
++            raise LoaderError(f"Session database: session {self.session_id} has no audit entries")
++        for e in rows:   # Postgres trims trailing microsecond zeros; write them the way the system model's export does
+             if isinstance(e.get("created_at"), str):
+                 e["created_at"] = dt.datetime.fromisoformat(e["created_at"]).isoformat()
+         item = self._approved_row("item_definition", None)
+@@ -253,7 +253,7 @@ class DbSource:
+             check_format("use case", uc, USECASE_RE, "requested use cases")
+             arts = {k: self._approved_row(k, uc) for k in ("usecase", "diagrams", "assets")}
+             if arts["usecase"].get("id") != uc:
+-                raise LoaderError(f"Team 1 database: use case row for {uc} has id {arts['usecase'].get('id')!r}")
++                raise LoaderError(f"Session database: use case row for {uc} has id {arts['usecase'].get('id')!r}")
+             bundle.usecases[uc] = arts
+             bundle.versions[uc] = {"item_definition": item.get("version"), "usecase": arts["usecase"].get("version"),
+                                    "diagram": arts["diagrams"].get("version"), "asset": arts["assets"].get("version")}
+diff --git a/team3/loader/team2_db.py b/team3/loader/team2_db.py
+index 74fef41..a6bbbb1 100644
+--- a/team3/loader/team2_db.py
++++ b/team3/loader/team2_db.py
+@@ -1,13 +1,13 @@
+ """
+-Team 2's results from the session database — read-only.
++the threat analysis's results from the session database — read-only.
+ 
+-Team 2 saves its Threat, Risk and Compliance results into Team 1's session database (tables
++Team 2 saves its Threat, Risk and Compliance results into the system model's session database (tables
+ ``threat_artefacts``, ``risk_artefacts``, ``compliance_artefacts``, one row per use case and version) and
+-continues Team 1's audit chain in ``audit_log``. This module reads them and returns the same
++continues the system model's audit chain in ``audit_log``. This module reads them and returns the same
+ :class:`~loader.team2_format.Team2UseCase` as the JSON export, checked by the same rules
+ (:func:`~loader.team2_format.validate`), so nothing downstream changes.
+ 
+-Reading rules agreed between Team 1 and Team 2 (Team 2's README, section d):
++Reading rules agreed between Team 1 and Team 2 (the threat analysis's README, section d):
+ 
+ 1. Only rows whose ``approval_status`` column is ``approved`` — the column is the truth, ``content_json``
+    holds no copy of it — and of each use case only the LATEST approved version (an older one is history).
+@@ -16,7 +16,7 @@ Reading rules agreed between Team 1 and Team 2 (Team 2's README, section d):
+ 3. The version of a row comes from its column; ``content_json.version`` stays 1 in later versions.
+ 
+ Approval is proven, not assumed: each row must have its sign-off in the audit log (``human_approval`` with
+-``detail.level = 'artefact'`` for that table, use case and version). Every decision in Team 2's hand-off
++``detail.level = 'artefact'`` for that table, use case and version). Every decision in the threat analysis's hand-off
+ was made by a script (``detail.scripted``); that is recorded as a finding, never hidden.
+ """
+ 
+@@ -51,7 +51,7 @@ def _iso(value) -> Optional[str]:
+ 
+ 
+ def risk_record(item: dict) -> dict:
+-    """One risk item of the database in the export's field names (Team 2's own ``scrp/team_export.py`` rule)."""
++    """One risk item of the database in the export's field names (the threat analysis's own ``scrp/team_export.py`` rule)."""
+     r = copy.deepcopy(item)
+     r["risk_level"] = item.get("adjusted_risk") or item.get("effective_risk") or item.get("risk")
+     r["computed_risk_level"] = item.get("risk")
+@@ -61,7 +61,7 @@ def risk_record(item: dict) -> dict:
+ 
+ 
+ class SessionDbSource:
+-    """Team 2's rows of one session, from a Postgres container (``query`` is injectable for tests)."""
++    """the threat analysis's rows of one session, from a Postgres container (``query`` is injectable for tests)."""
+ 
+     def __init__(self, container: str, database: Optional[str], session_id: str, query: Optional[psql.Query] = None,
+                  timeout: float = 60.0):
+@@ -179,8 +179,8 @@ class SessionDbSource:
+         scripted = [e for e in mine if (e.get("detail") or {}).get("scripted")]
+         if scripted:
+             findings.append(_finding("team2_decisions_scripted", "warning",
+-                                     f"{len(scripted)} of Team 2's {len(mine)} audit entries for {uc} are decisions "
+-                                     "made by a script, not reviewed by a human expert (Team 2's own warning)"))
++                                     f"{len(scripted)} of the threat analysis's {len(mine)} audit entries for {uc} are decisions "
++                                     "made by a script, not reviewed by a human expert (the threat analysis's own warning)"))
+         unchecked = [k for k, s in signoffs.items() if s.get("identity_checked") is False]
+         if unchecked:
+             findings.append(_finding("team2_signoff_identity_unchecked", "info",
+@@ -188,7 +188,7 @@ class SessionDbSource:
+         gaps = th.get("coverage_gaps") or []
+         if gaps:
+             findings.append(_finding("team2_coverage_gaps", "info",
+-                                     f"{len(gaps)} required (asset, property) pairs have no threat in Team 2's "
++                                     f"{len(gaps)} required (asset, property) pairs have no threat in the threat analysis's "
+                                      "analysis (Team 2 lists them; not a finding that they are safe)",
+                                      sorted({qid(uc, g['asset_id']) for g in gaps if g.get("asset_id")})))
+         if rk.get("data_gaps"):
+@@ -196,7 +196,7 @@ class SessionDbSource:
+                                      f"risk ratings rest on neutral defaults for {', '.join(rk['data_gaps'])} "
+                                      "(no field in the inputs carries them)"))
+ 
+-        audit = {"audit_chain": "part of the session's shared chain (Team 1 + Team 2)",
++        audit = {"audit_chain": "part of the session's shared chain (agents 1 to 7)",
+                  "entries": [dict(e) for e in mine]}
+         notes = {"problems": [], "retired_threat_ids": [], "findings": findings, "signoffs": signoffs,
+                  "items_left_out": {k: v for k, v in left_out.items() if v}}
+diff --git a/team3/loader/team2_format.py b/team3/loader/team2_format.py
+index 1c003cf..f5d31c9 100644
+--- a/team3/loader/team2_format.py
++++ b/team3/loader/team2_format.py
+@@ -1,5 +1,5 @@
+ """
+-Team 2 export format — the ONE place that knows Team 2's field names.
++Threat analysis export format — the ONE place that knows the threat analysis's field names.
+ 
+ If Team 2 changes its export, only this module changes. Everything downstream
+ reads the documents returned here, which keep the shape Team 3's agents
+@@ -19,7 +19,7 @@ from dataclasses import dataclass
+ from .errors import LoaderError
+ from .ids import ASSET_RE, THREAT_RE, USECASE_RE, check_format, check_unique, qid
+ 
+-# ── Team 2's field names (agreed in trc_agents/docs/Handover_For_Team3.md, Data_Reference.md) ──
++# ── the threat analysis's field names (agreed in trc_agents/docs/Handover_For_Team3.md, Data_Reference.md) ──
+ THREAT_REQUIRED = ("id", "scenario", "asset_ids", "stride", "attack_vector", "references")
+ RISK_REQUIRED = ("threat_id", "impact", "overall_impact", "attack_feasibility", "risk_level",
+                  "treatment", "treatment_source")
+@@ -43,7 +43,7 @@ class Team2UseCase:
+     threats: dict          # {session_id, project_id, usecase_id, asset_version, threats:[…]}
+     risks: dict            # {…, threat_version, risks:[…]}
+     compliance: dict       # {…, risk_version, mappings:[…]}
+-    versions: dict         # Team 2's versions.json (what Team 2 built against + its own versions)
++    versions: dict         # the threat analysis's versions.json (what Team 2 built against + its own versions)
+     audit: dict            # {audit_chain (claim), entries:[…]} — a view, not re-hashable
+     notes: dict            # {problems:[…], retired_threat_ids:[…]}
+ 
+@@ -51,11 +51,11 @@ class Team2UseCase:
+ def _read(folder: pathlib.Path, name: str) -> dict:
+     path = folder / name
+     if not path.is_file():
+-        raise LoaderError(f"Team 2 export: missing {path}")
++        raise LoaderError(f"Threat analysis export: missing {path}")
+     try:
+         return json.loads(path.read_text(encoding="utf-8"))
+     except json.JSONDecodeError as exc:
+-        raise LoaderError(f"Team 2 export: {path} is not valid JSON ({exc})") from exc
++        raise LoaderError(f"Threat analysis export: {path} is not valid JSON ({exc})") from exc
+ 
+ 
+ def _require(record: dict, fields: tuple, where: str) -> None:
+@@ -73,7 +73,7 @@ def _list(doc: dict, key: str, where: str) -> list:
+ 
+ def validate(th: dict, rk: dict, cp: dict, vs: dict, usecase_id: str, where: str,
+              version_keys: tuple = VERSION_KEYS) -> str:
+-    """Check Team 2's three documents for one use case and add qualified ids. Returns the session id.
++    """Check the threat analysis's three documents for one use case and add qualified ids. Returns the session id.
+ 
+     Used for the JSON export and for the session database alike, so both are held to the same rules.
+     ``where`` names the source in error messages (a folder, or ``db:<table>``).
+@@ -130,11 +130,11 @@ def validate(th: dict, rk: dict, cp: dict, vs: dict, usecase_id: str, where: str
+ 
+ 
+ def load_usecase(folder: str | pathlib.Path, usecase_id: str) -> Team2UseCase:
+-    """Read and validate one use case of Team 2's export. Raises :class:`LoaderError` on any problem."""
++    """Read and validate one use case of the threat analysis's export. Raises :class:`LoaderError` on any problem."""
+     folder = pathlib.Path(folder)
+     check_format("use case", usecase_id, USECASE_RE, str(folder))
+     if not folder.is_dir():
+-        raise LoaderError(f"Team 2 export folder not found: {folder}")
++        raise LoaderError(f"Threat analysis export folder not found: {folder}")
+     th, rk, cp, vs, au, no = (_read(folder, f) for f in FILES)
+     session_id = validate(th, rk, cp, vs, usecase_id, str(folder))
+     if not isinstance(au.get("entries"), list):
+@@ -144,7 +144,7 @@ def load_usecase(folder: str | pathlib.Path, usecase_id: str) -> Team2UseCase:
+ 
+ 
+ def load_state_audit_log(scrs_path: str | pathlib.Path) -> list[dict]:
+-    """Team 2's full audit log from its shared-state file (SCRS), for chain verification."""
++    """the threat analysis's full audit log from its shared-state file (SCRS), for chain verification."""
+     path = pathlib.Path(scrs_path)
+     if not path.is_file():
+         raise LoaderError(f"Team 2 state file not found: {path}")

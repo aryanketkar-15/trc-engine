@@ -1,0 +1,197 @@
+# Patch T1-12_backend_reassess_rating_tables_and_neutral_wording
+# Owner: Team 1 (API and orchestrator), with Team 3
+# Problem: Adds the risk matrix and rule sentences to the API, a reassess endpoint, neutral labels and messages. Needed for the explanation panels and for no team names on screen. Needs the files of T2-00.
+# Apply from the repository root: git apply --ignore-whitespace T1-12_backend_reassess_rating_tables_and_neutral_wording.patch (check first with --check)
+
+diff --git a/app/api/pipeline.py b/app/api/pipeline.py
+index 8f10120..0b7167e 100644
+--- a/app/api/pipeline.py
++++ b/app/api/pipeline.py
+@@ -168,7 +168,7 @@ def health(db: Session = Depends(get_db)) -> dict:
+     return out
+ 
+ 
+-@router.get("/sessions", summary="Sessions that reached Team 1's handoff on at least one use case")
++@router.get("/sessions", summary="Sessions whose system model is finished for at least one use case")
+ def list_sessions(db: Session = Depends(get_db), q: str = Query(default="", max_length=80)) -> dict:
+     rows = db.execute(text(
+         "SELECT s.id, s.title, s.product, s.status, s.current_step, s.updated_at, count(t.id) AS usecases, "
+@@ -288,7 +288,7 @@ def run_step(session_id: str, step: str, usecase_id: str = Query(...), db: Sessi
+     if step not in RUNNABLE:
+         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                             f"{_STEPS[step].label} starts from an engineer's description and questions: use "
+-                            "Team 1's elicitation (tools/elicit.py or the /sessions/{id}/{step} routes).")
++                            "the elicitation tool (tools/elicit.py or the /sessions/{id}/{step} routes).")
+     orch = _orch(db, session_id, usecase_id)
+     cell = _cell(orch, orch.state.track(usecase_id), step)
+     if not cell["can_run"]:
+@@ -312,7 +312,7 @@ class Decisions(BaseModel):
+     decisions: list[dict] = Field(..., min_length=1, max_length=500)
+ 
+ 
+-@router.post("/sessions/{session_id}/steps/{step}/decisions", summary="Decide items of a pending Team 2 artefact")
++@router.post("/sessions/{session_id}/steps/{step}/decisions", summary="Decide items of a pending Threat, Risk or Compliance artefact")
+ def decide(session_id: str, step: str, body: Decisions, usecase_id: str = Query(...),
+            db: Session = Depends(get_db), name: str = Depends(approver)) -> dict:
+     step = _check_step(step)
+@@ -358,9 +358,51 @@ def reject(session_id: str, step: str, body: Rejection = Body(...), usecase_id:
+     return {"message": message, "rejected_by": name}
+ 
+ 
+-@router.get("/ratings", summary="Feasibility factor values (Team 2's rating tables), easiest first")
++@router.get("/ratings", summary="Rating tables: factor values easiest first, the risk matrix, points and thresholds")
+ def ratings() -> dict:
+-    return {"feasibility_factors": item_review.factor_scale(), "treatments": list(item_review.TREATMENTS)}
++    downstream.team2()
++    from agents.team2_contract.explain import rating_tables
++
++    return {"feasibility_factors": item_review.factor_scale(), "treatments": list(item_review.TREATMENTS), **rating_tables()}
++
++
++@router.get("/rules", summary="Compliance rule base: attacker classes, class table and one sentence per rule")
++def rules() -> dict:
++    downstream.team2()
++    from agents.team2_contract.explain import rule_sentences
++
++    return rule_sentences()
++
++
++class Reassessment(BaseModel):
++    item_id: str
++    reason: str = Field(..., min_length=5, max_length=2000)
++    impact: Optional[dict] = None
++    factors: Optional[dict] = None
++
++
++@router.post("/sessions/{session_id}/steps/risk/reassess",
++             summary="Re-rate one risk of a Risk artefact that is awaiting approval (the treatment has to be decided again)")
++def reassess(session_id: str, body: Reassessment, usecase_id: str = Query(...), db: Session = Depends(get_db),
++             name: str = Depends(approver)) -> dict:
++    orch = _orch(db, session_id, usecase_id)
++    content = orch._current_content("risk")
++    if content is None:
++        raise HTTPException(status.HTTP_409_CONFLICT, "There is no pending risk artefact.")
++    downstream.team2()
++    from agents.risk_agent.engine import RatingsError
++    from agents.team2_contract.reassess import reassess_in_content
++
++    try:
++        new_content, audit = reassess_in_content(content, body.item_id, reviewer=name, reason=body.reason,
++                                                 impact=body.impact, factors=body.factors)
++    except (ValueError, RatingsError) as exc:
++        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
++    ok, message, _ = orch.record_item_decisions("risk", new_content, [audit], name, scripted=False, usecase_id=usecase_id)
++    if not ok:
++        raise HTTPException(status.HTTP_409_CONFLICT, message)
++    item = next(i for i in new_content["risks"] if str(i.get("threat_id")) == body.item_id)
++    return {"message": message, "item": item}
+ 
+ 
+ @router.post("/sessions/{session_id}/steps/risk/preview", summary="The residual risk a treatment would give (nothing saved)")
+diff --git a/app/orchestrator/downstream.py b/app/orchestrator/downstream.py
+index fc12cce..216dfcf 100644
+--- a/app/orchestrator/downstream.py
++++ b/app/orchestrator/downstream.py
+@@ -106,11 +106,11 @@ def _crud(step: str, op: str) -> Callable[..., Any]:
+ # ─────────────────────────────────────────────────────────────────
+ 
+ _LABELS = {
+-    "threat": ("Threat Agent", "Team 2 — Risk Agent"),
+-    "risk": ("Risk Agent", "Team 2 — Compliance Agent"),
+-    "compliance": ("Compliance Agent", "Team 3 — Requirement Agent"),
+-    "requirement": ("Requirement Agent", "Team 3 — Trace/Audit Agent"),
+-    "trace_audit": ("Trace/Audit Agent", "Team 3 — Consistency Agent"),
++    "threat": ("Threat Agent", "Risk Agent"),
++    "risk": ("Risk Agent", "Compliance Agent"),
++    "compliance": ("Compliance Agent", "Requirement Agent"),
++    "requirement": ("Requirement Agent", "Trace/Audit Agent"),
++    "trace_audit": ("Trace/Audit Agent", "Consistency Agent"),
+     "consistency": ("Consistency Agent", "nothing: the TARA is complete for this use case"),
+ }
+ _PREVIOUS = {"threat": "asset table", "risk": "threat list", "compliance": "risk table",
+@@ -174,7 +174,7 @@ def make_agent(step: str) -> Any:
+     if step in TEAM2_STEPS:
+         return {"threat": team2().agents.ThreatAgent, "risk": team2().agents.RiskAgent,
+                 "compliance": team2().agents.ComplianceAgent}[step]()
+-    raise ValueError(f"{step!r} has no shared agent instance (Team 3's agents are built per run)")
++    raise ValueError(f"{step!r} has no shared agent instance (the Requirement, Trace/Audit and Consistency agents are built per run)")
+ 
+ 
+ # ─────────────────────────────────────────────────────────────────
+@@ -504,7 +504,7 @@ class DownstreamSteps:
+         from app.orchestrator.orchestrator import _STEPS
+ 
+         if step not in TEAM2_STEPS:
+-            return False, f"Item decisions are for Team 2's steps ({', '.join(TEAM2_STEPS)}), not {step!r}.", self.state
++            return False, f"Item decisions are for the Threat, Risk and Compliance steps ({', '.join(TEAM2_STEPS)}), not {step!r}.", self.state
+         ok, message = self._use(usecase_id)
+         if not ok:
+             return False, message, self.state
+@@ -526,10 +526,14 @@ class DownstreamSteps:
+                          "usecase_id": uc, "scripted": scripted},
+                         artefact_type=cfg.artefact_type, artefact_id=row.id, commit=False)
+             for d in decisions:
+-                self._audit("human_approval" if d["approved"] else "human_rejection", decided_by,
+-                            {"level": "item", "usecase_id": uc, "item_id": d.get("item_id"),
+-                             "team2_tid": d.get("team2_tid"), "action": d["action"], "reason": d.get("reason"),
+-                             "version": row.version, "scripted": scripted, "identity_checked": False},
++                reassessed = d.get("action") == "risk_reassess"
++                event = "risk_reassessed" if reassessed else ("human_approval" if d["approved"] else "human_rejection")
++                detail = {"level": "item", "usecase_id": uc, "item_id": d.get("item_id"),
++                          "team2_tid": d.get("team2_tid"), "action": d["action"], "reason": d.get("reason"),
++                          "version": row.version, "scripted": scripted, "identity_checked": False}
++                if reassessed:  # the old and the new rating stay in the audit trail
++                    detail["change"] = {"from": d.get("from"), "to": d.get("to")}
++                self._audit(event, decided_by, detail,
+                             artefact_type=cfg.artefact_type, artefact_id=row.id, commit=False)
+             agent_state.artefact_id = row.id
+             agent_state.artefact_version = row.version
+diff --git a/app/orchestrator/orchestrator.py b/app/orchestrator/orchestrator.py
+index 8e6cd24..e951d1f 100644
+--- a/app/orchestrator/orchestrator.py
++++ b/app/orchestrator/orchestrator.py
+@@ -233,7 +233,7 @@ _STEPS: dict[str, _StepConfig] = {
+         session_scoped=False,
+         gate=lambda s, uc=None: s.can_run_asset_agent(uc),
+         gate_hint="the diagram set must be APPROVED first",
+-        unlocks="Team 2 — Threat Agent",
++        unlocks="Threat Agent",
+         get_current=crud.get_current_asset_artefact,
+         create=crud.create_asset_artefact,
+         version=crud.version_asset_artefact,
+@@ -2225,7 +2225,7 @@ class TARApipelineOrchestrator(downstream.DownstreamSteps):
+                     approved_by,
+                     {
+                         "message": "Every use case has an approved consistency review: "
+-                                   "Teams 1, 2 and 3 are done.",
++                                   "the TARA is complete.",
+                         "usecases": [t.usecase_id for t in self.state.live_tracks()],
+                         **({"scripted": True} if scripted else {}),
+                     },
+@@ -2266,7 +2266,7 @@ class TARApipelineOrchestrator(downstream.DownstreamSteps):
+                         approved_by,
+                         {
+                             "message": "Every use case has an approved asset table. "
+-                                       "Handoff to Team 2 ready.",
++                                       "The threat analysis can start.",
+                             "usecases": [t.usecase_id for t in self.state.live_tracks()],
+                             "retrieve_via":
+                                 "crud.get_latest_asset_for_session(db, session_id, usecase_id)",
+@@ -2291,7 +2291,7 @@ class TARApipelineOrchestrator(downstream.DownstreamSteps):
+                 return (
+                     True,
+                     f"Asset table approved. All {len(self.state.live_tracks())} use "
+-                    f"case(s) are complete — Team 1's handoff is ready.",
++                    f"case(s) are complete — the threat analysis can start.",
+                     self.state,
+                 )
+             waiting = [
+@@ -2300,7 +2300,7 @@ class TARApipelineOrchestrator(downstream.DownstreamSteps):
+             return (
+                 True,
+                 f"Asset table approved for this use case. Still to finish before "
+-                f"handoff: {', '.join(waiting)}.",
++                f"the threat analysis can start: {', '.join(waiting)}.",
+                 self.state,
+             )
+ 

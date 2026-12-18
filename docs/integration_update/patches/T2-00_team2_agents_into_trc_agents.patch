@@ -1,0 +1,908 @@
+# Patch T2-00_team2_agents_into_trc_agents
+# Owner: Team 2
+# Problem: Our agent changes for trc_agents/ (coverage selection, quote_standard, personal-data counter, reassess, explanation tables, neutral wording, tests, contract doc and field reference). Needed for the expected result. The two rating-table files (reference text only, no values) are not part of this patch: take them from team2/session-database.
+# Apply from the repository root: git apply --ignore-whitespace T2-00_team2_agents_into_trc_agents.patch (check first with --check)
+
+diff --git a/trc_agents/agents/team2_contract/agents.py b/trc_agents/agents/team2_contract/agents.py
+index 2b5b0fc..2eda511 100644
+--- a/trc_agents/agents/team2_contract/agents.py
++++ b/trc_agents/agents/team2_contract/agents.py
+@@ -16,6 +16,7 @@ orchestrator, and in the audit log.
+ from __future__ import annotations
+ 
+ import uuid
++import warnings
+ from collections.abc import Callable
+ from typing import Any
+ 
+@@ -39,6 +40,7 @@ from agents.team2_contract.schemas import (
+     mean_confidence,
+ )
+ from agents.threat_agent import orchestrator as threat_orchestrator
++from agents.threat_agent.coverage import coverage_paths
+ from agents.threat_agent.generator import PROMPT_TEMPLATE_VERSION as THREAT_PROMPT_VERSION
+ from agents.threat_agent.schemas import AssetModel, ThreatAgentInput
+ from agents.threat_agent.team1_import import (
+@@ -138,11 +140,16 @@ class ThreatAgent(Team2Agent):
+         run_suffix: str | None = None,
+         max_paths: int = 12,
+         skip: set[tuple[str, str]] | None = None,
++        coverage: bool = True,
+     ) -> ThreatArtefactContent:
+         """Propose threats for one use case. Every threat comes back ``pending``.
+ 
+         ``previous`` is the content of an earlier version (if any); it keeps the ``T<n>`` numbers stable.
+         ``skip`` holds (asset, pattern) pairs a person already approved, so they are not proposed again.
++        ``coverage`` (default True) picks one path for every required (asset, property) pair whose retrieved
++        candidate has a matching STRIDE hint, and writes the pairs that have none to ``coverage_gaps``; this is
++        the selection the stand-alone pipeline uses. ``max_paths`` is ignored in this mode. ``coverage=False``
++        takes the best ``max_paths`` paths in turn from each asset, with no property check and no gaps.
+         """
+         from agents.threat_agent.attack_chain import build_paths, build_single_step_path
+         from agents.threat_agent.retrieval import build_retrieval_plan, fetch_candidates
+@@ -173,7 +180,14 @@ class ThreatAgent(Team2Agent):
+                     if (p.target_asset_ids[0] if p.target_asset_ids else "?", p.steps[0].pattern_id)
+                     not in skip
+                 ]
+-            chosen = _spread_over_assets(paths, max_paths)
++            gaps: list[dict[str, str]] | None = None
++            if coverage:
++                per_asset: dict[str, list[Any]] = {}
++                for p in sorted(paths, key=lambda x: -x.chain_confidence):
++                    per_asset.setdefault(p.target_asset_ids[0] if p.target_asset_ids else "?", []).append(p)
++                chosen, gaps = coverage_paths(agent_input, candidates, per_asset, skip or set())
++            else:
++                chosen = _spread_over_assets(paths, max_paths)
+             scenarios, retries, status = generate(agent_input, paths=chosen)
+         scenarios = list(scenarios)
+         numbers = carry_numbers([s.tid for s in scenarios], previous)
+@@ -194,6 +208,7 @@ class ThreatAgent(Team2Agent):
+             asset_version=int(asset_version) if asset_version else None,
+             validator_retries=int(retries),
+             validation_status=str(status),
++            coverage_gaps=gaps,
+             provenance=RunProvenance.from_meta(
+                 self.audit_meta(),
+                 kb_snapshot_version=next((i.kb_snapshot_version for i in items if i.kb_snapshot_version), None),
+@@ -338,9 +353,22 @@ class ComplianceAgent(Team2Agent):
+         risks: dict[str, Any],
+         diagrams: dict[str, Any] | None = None,
+         versions: dict[str, int] | None = None,
+-        explain_with_model: bool = True,
++        quote_standard: bool = True,
++        explain_with_model: bool | None = None,
+     ) -> ComplianceArtefactContent:
+-        """Propose the required attack resistance for the approved risks treated with Reduce."""
++        """Propose the required attack resistance for the approved risks treated with Reduce.
++
++        ``quote_standard`` (default True) attaches the standard's passage, word for word with its locator, to every
++        record; no model is called. ``explain_with_model`` is the old name of this switch and is deprecated: it is
++        ignored (it no longer turns the quotation off) and passing it emits a ``DeprecationWarning``.
++        """
++        if explain_with_model is not None:
++            warnings.warn(
++                "ComplianceAgent.run(explain_with_model=...) is deprecated and ignored; the standard is quoted "
++                "unless quote_standard=False is passed",
++                DeprecationWarning,
++                stacklevel=2,
++            )
+         rules = self._rules or compliance_engine.Rules.load()
+         explain = self._explain or explainer.explain
+         by_asset = {a.asset_id: a for a in asset_models(assets, diagrams or {}, versions)}
+@@ -359,7 +387,7 @@ class ComplianceAgent(Team2Agent):
+                     criticality=level,
+                     authenticity_required=compliance_engine.authenticity_flag(asset, rules),
+                 )
+-                if explain_with_model:
++                if quote_standard:
+                     text = str((threat_by_tid.get(risk.tid) or {}).get("scenario", ""))
+                     record = explainer.attach(record, explain(record, text, rules))
+                 threat = threat_by_tid.get(risk.tid) or {}
+diff --git a/trc_agents/agents/team2_contract/base.py b/trc_agents/agents/team2_contract/base.py
+index a903818..6215faf 100644
+--- a/trc_agents/agents/team2_contract/base.py
++++ b/trc_agents/agents/team2_contract/base.py
+@@ -14,6 +14,7 @@ sizes and the time. This matches what Team 1 logs for their own agents.
+ from __future__ import annotations
+ 
+ import hashlib
++import re
+ import threading
+ from collections.abc import Iterator
+ from contextlib import contextmanager
+@@ -24,6 +25,15 @@ from common import llm_audit
+ from common.pii_redaction import redact_pii_with_count
+ from config.settings import get_settings
+ 
++# A decimal number such as a retrieval score (0.7886752572260876) is not personal data. Only the count below ignores
++# it; the redaction pattern in ``common.pii_redaction`` is not changed.
++_DECIMAL_NUMBER = re.compile(r"(?<![\d.])\d+\.\d+(?![\d.])")
++
++
++def personal_data_found(text: str) -> int:
++    """How many personal-data items the redactor still finds in ``text``, not counting decimal numbers."""
++    return redact_pii_with_count(_DECIMAL_NUMBER.sub("0", text))[1]
++
+ 
+ @dataclass(frozen=True)
+ class CallRecord:
+@@ -69,8 +79,11 @@ class Team2Agent:
+             self._calls = []
+ 
+     def _on_call(self, details: dict[str, Any]) -> None:
+-        redacted_system, n_system = redact_pii_with_count(str(details.get("system_prompt") or ""))
+-        redacted_user, n_user = redact_pii_with_count(str(details.get("user_prompt") or ""))
++        system_text = str(details.get("system_prompt") or "")
++        user_text = str(details.get("user_prompt") or "")
++        redacted_system, _ = redact_pii_with_count(system_text)
++        redacted_user, _ = redact_pii_with_count(user_text)
++        n_system, n_user = personal_data_found(system_text), personal_data_found(user_text)
+         digest = hashlib.sha256((redacted_system + "\n" + redacted_user).encode("utf-8")).hexdigest()
+         record = CallRecord(
+             purpose=str(details.get("prompt_version") or "unversioned"),
+diff --git a/trc_agents/agents/team2_contract/crud.py b/trc_agents/agents/team2_contract/crud.py
+index 65f90d9..9eabbdc 100644
+--- a/trc_agents/agents/team2_contract/crud.py
++++ b/trc_agents/agents/team2_contract/crud.py
+@@ -44,7 +44,7 @@ def _team1() -> SimpleNamespace:
+         home = Path(os.environ.get("TEAM1_APP_PATH") or _DEFAULT_TEAM1)
+         if not (home / "app").is_dir():
+             raise Team1NotAvailableError(
+-                f"Team 1's package was not found ({first}). Set TEAM1_APP_PATH to their repository folder."
++                f"The session database package was not found ({first}). Set TEAM1_APP_PATH to its folder."
+             ) from first
+         if str(home) not in sys.path:
+             sys.path.insert(0, str(home))
+@@ -53,7 +53,7 @@ def _team1() -> SimpleNamespace:
+             from app.db import models
+         except ModuleNotFoundError as second:
+             raise Team1NotAvailableError(
+-                f"Team 1's package needs a library that is not installed: {second}"
++                f"The session database package needs a library that is not installed: {second}"
+             ) from second
+     return SimpleNamespace(crud=t1crud, models=models)
+ 
+diff --git a/trc_agents/agents/team2_contract/explain.py b/trc_agents/agents/team2_contract/explain.py
+new file mode 100644
+index 0000000..db3424a
+--- /dev/null
++++ b/trc_agents/agents/team2_contract/explain.py
+@@ -0,0 +1,58 @@
++# ruff: noqa: E501
++"""The tables and rules behind the explanations, in one place, for a screen that shows them.
++
++* ``rating_tables()``: the risk matrix, the factor values with their points and the thresholds, for
++  the "Risk matrix" and "Why this rating" panels (the same content ``GET /risk-agent/ratings`` returns,
++  plus the points).
++* ``rule_sentences()``: one plain sentence per compliance rule (CR-1 to CR-5), for "Why this rule".
++  A record's ``rule_id`` can join rules, for example ``CR-2+CR-4``: look each part up.
++
++Both read the rating tables and the rule base that the engines use, so a screen never carries its own
++copy. Nothing is computed here and nothing is written.
++"""
++
++from __future__ import annotations
++
++from typing import Any
++
++from agents.compliance_agent.engine import Rules
++from agents.risk_agent.engine import Ratings
++
++
++def rating_tables(ratings: Ratings | None = None) -> dict[str, Any]:
++    ratings = ratings or Ratings.load()
++    return {
++        "ratings_version": ratings.version,
++        "impact_aggregation": ratings.aggregation,
++        "risk_matrix": ratings.matrix,
++        "factor_values": {name: list(table) for name, table in ratings.points.items()},
++        "factor_points": {name: dict(table) for name, table in ratings.points.items()},
++        "feasibility_thresholds": [
++            {"up_to_points": points, "feasibility": level.value} for points, level in ratings.thresholds
++        ],
++    }
++
++
++def rule_sentences(rules: Rules | None = None) -> dict[str, Any]:
++    rules = rules or Rules.load()
++    sentences: dict[str, str] = {}
++    for risk, row in rules.risk_to_class.items():
++        sentences[row["rule_id"]] = (
++            f"A {risk} effective risk needs resistance to {row['attacker_class']} attackers."
++        )
++    for row in rules.floors:
++        sentences[row["rule_id"]] = (
++            f"When the attack feasibility is {row['attack_feasibility']}, the class is at least "
++            f"{row['at_least']}. {row['reason']}."
++        )
++    for row in rules.criticality_floors:
++        sentences[row["rule_id"]] = (
++            f"When the asset criticality is {row['asset_criticality']} and the effective risk is "
++            f"{row['effective_risk']}, the class is at least {row['at_least']}. {row['reason']}."
++        )
++    return {
++        "rules_version": rules.version,
++        "sentences": dict(sorted(sentences.items())),
++        "attacker_classes": list(rules.classes),
++        "class_table": rules.table,
++    }
+diff --git a/trc_agents/agents/team2_contract/reassess.py b/trc_agents/agents/team2_contract/reassess.py
+new file mode 100644
+index 0000000..be722e8
+--- /dev/null
++++ b/trc_agents/agents/team2_contract/reassess.py
+@@ -0,0 +1,179 @@
++# ruff: noqa: E501
++"""Reassess one risk: the expert changes impact axes or feasibility factors, the tables re-rate it.
++
++Nothing here decides anything. The rating is recomputed by the same tables and rules as the first
++rating (``engine.overall_impact``, ``engine.feasibility_from_factors``, ``engine.risk_from_matrix``,
++``engine.build_justification``). What stays on the record:
++
++* the rule baseline (``baseline_impact``, ``baseline_factors``, ``baseline_rule_ids``) and what the
++  model proposed (``rating_adjustments``, ``model_view_note``), so a reader can still see where the
++  first rating came from;
++* the source of the new rating, ``suggestion_source = "expert"``, with ``ai_suggested = False``, and
++  the name and the reason of the person in ``suggestion_basis``.
++
++The treatment and the residual risk of the item are cleared and the item goes back to
++``pending_human``: a new risk needs a new treatment decision. The returned audit entry names the old
++and the new rating so the caller can write it to the audit log. No file or database is touched.
++"""
++
++from __future__ import annotations
++
++from typing import Any
++
++from agents.risk_agent import engine
++from agents.risk_agent.baseline import annotate_treatment
++from agents.risk_agent.engine import Ratings
++from agents.risk_agent.schemas import (
++    FeasibilityFactors,
++    ImpactRatings,
++    RiskAssessment,
++    RiskInput,
++    RiskStatus,
++)
++from agents.team2_contract.schemas import RiskItem
++
++_MIN_REASON = 5
++
++
++def _view(item: RiskAssessment) -> dict[str, Any]:
++    return {
++        "impact": item.impact.model_dump(mode="json"),
++        "feasibility_factors": (
++            item.feasibility_factors.model_dump(mode="json") if item.feasibility_factors else None
++        ),
++        "overall_impact": item.overall_impact.value,
++        "feasibility_points": item.feasibility_points,
++        "attack_feasibility": item.attack_feasibility.value,
++        "risk": item.risk.value,
++        "suggestion_source": item.suggestion_source,
++    }
++
++
++def reassess_risk(
++    item: dict[str, Any],
++    *,
++    reviewer: str,
++    reason: str,
++    impact: dict[str, str | None] | None = None,
++    factors: dict[str, str] | None = None,
++    ratings: Ratings | None = None,
++    asset: Any = None,  # noqa: ANN401 - an AssetModel when the caller wants the treatment suggestion redone
++) -> tuple[dict[str, Any], dict[str, Any]]:
++    """Re-rate one risk item. Returns ``(new item, audit entry)``; raises ``ValueError`` or ``RatingsError``."""
++    reviewer = (reviewer or "").strip()
++    reason = (reason or "").strip()
++    if len(reviewer) < 2:
++        raise ValueError("a reassessment needs the name of the person who makes it")
++    if len(reason) < _MIN_REASON:
++        raise ValueError(f"a reassessment needs a reason ({_MIN_REASON} characters or more)")
++    if not impact and not factors:
++        raise ValueError("change at least one impact axis or one feasibility factor")
++    ratings = ratings or Ratings.load()
++    fields = set(RiskItem.model_fields)
++    current = RiskItem.model_validate({k: v for k, v in item.items() if k in fields})
++    if current.feasibility_factors is None and factors and len(factors) < 5:
++        raise ValueError("this risk was rated without the five factors: give all five")
++
++    new_impact = ImpactRatings(**{**current.impact.model_dump(), **(impact or {})})
++    base_factors = current.feasibility_factors.model_dump() if current.feasibility_factors else {}
++    new_factors = FeasibilityFactors(**{**base_factors, **(factors or {})}) if (
++        base_factors or factors
++    ) else None
++    if new_impact == current.impact and new_factors == current.feasibility_factors:
++        raise ValueError("nothing changed: the new ratings equal the current ones")
++
++    overall = engine.overall_impact(new_impact, ratings)
++    if new_factors is not None:
++        points, feasibility = engine.feasibility_from_factors(new_factors, ratings)
++    else:
++        points, feasibility = None, current.attack_feasibility
++    level = engine.risk_from_matrix(overall, feasibility, ratings)
++
++    changed = [
++        f"{axis} {getattr(current.impact, axis).value if getattr(current.impact, axis) else '-'}"
++        f" to {getattr(new_impact, axis).value if getattr(new_impact, axis) else '-'}"
++        for axis in ("safety", "financial", "operational", "privacy")
++        if getattr(current.impact, axis) != getattr(new_impact, axis)
++    ] + [
++        f"{name} {base_factors.get(name, '-')} to {value}"
++        for name, value in (new_factors.model_dump().items() if new_factors else [])
++        if base_factors.get(name) != value
++    ]
++    basis = (
++        f"Reassessed by {reviewer}: {reason}. Changed: {'; '.join(changed)}. "
++        "The rule baseline and the model's earlier changes stay on the record."
++    )
++    rating_input = RiskInput(
++        tid=current.tid,
++        impact=new_impact,
++        feasibility_factors=new_factors,
++        attack_feasibility=None if new_factors else feasibility,
++        ai_suggested=False,
++        suggestion_source="expert",
++        suggestion_basis=basis,
++    )
++    justification = engine.build_justification(rating_input, overall, points, feasibility, level, ratings)
++    updated = current.model_copy(
++        update={
++            "impact": new_impact,
++            "overall_impact": overall,
++            "feasibility_factors": new_factors,
++            "feasibility_points": points,
++            "attack_feasibility": feasibility,
++            "risk": level,
++            "justification": justification,
++            "ai_suggested": False,
++            "suggestion_source": "expert",
++            "suggestion_basis": basis,
++            "adjusted_risk": None,
++            "adjustment_reason": None,
++            "treatment": None,
++            "treatment_rationale": None,
++            "residual_risk": None,
++            "residual_basis": None,
++            "residual_detail": None,
++            "status": RiskStatus.PENDING_HUMAN,
++            "approved_by": None,
++            "decided_at": None,
++        }
++    )
++    if asset is not None:
++        updated = RiskItem(**annotate_treatment(updated, asset, ratings).model_dump(), **{
++            "threat_id": current.threat_id,
++            "kb_snapshot_version": current.kb_snapshot_version,
++        })
++    audit = {
++        "item_id": current.threat_id,
++        "team2_tid": current.tid,
++        "action": "risk_reassess",
++        "reason": reason,
++        "reviewer": reviewer,
++        "from": _view(current),
++        "to": _view(updated),
++        "approved": False,
++    }
++    return updated.model_dump(mode="json"), audit
++
++
++def reassess_in_content(
++    content: dict[str, Any], threat_id: str, **kwargs: Any  # noqa: ANN401
++) -> tuple[dict[str, Any], dict[str, Any]]:
++    """Reassess the item of ``threat_id`` in a risk artefact's content and renumber its asset's ranks."""
++    items = [dict(i) for i in content.get("risks", [])]
++    index = next((n for n, i in enumerate(items) if str(i.get("threat_id")) == str(threat_id)), None)
++    if index is None:
++        raise ValueError(f"{threat_id} is not a risk of this artefact")
++    new_item, audit = reassess_risk(items[index], **kwargs)
++    items[index] = new_item
++    fields = set(RiskItem.model_fields)
++    same_asset = [
++        n for n, i in enumerate(items)
++        if i.get("asset_id") == new_item["asset_id"] and i.get("use_case_id") == new_item.get("use_case_id")
++    ]
++    ranked = engine.rank_per_asset(
++        [RiskAssessment.model_validate({k: v for k, v in items[n].items() if k in fields}) for n in same_asset]
++    )
++    rank = {r.tid: r.rank_in_asset for r in ranked}
++    for n in same_asset:
++        items[n] = {**items[n], "rank_in_asset": rank.get(items[n]["tid"])}
++    return {**content, "risks": items}, audit
+diff --git a/trc_agents/agents/team2_contract/schemas.py b/trc_agents/agents/team2_contract/schemas.py
+index 2e7db1a..af84797 100644
+--- a/trc_agents/agents/team2_contract/schemas.py
++++ b/trc_agents/agents/team2_contract/schemas.py
+@@ -24,9 +24,9 @@ from pydantic import BaseModel, ConfigDict, Field
+ from agents.compliance_agent.engine import ComplianceRecord
+ from agents.risk_agent.schemas import RiskAssessment
+ from agents.threat_agent.schemas import EvidenceChain, ThreatScenario
+-from scrp.team_export import STRIDE_LETTER, reference
++from scrp.team_export import SOURCE_NAME, STRIDE_LETTER, reference
+ 
+-SOURCE = "Team 2 (TRC engine)"
++SOURCE = SOURCE_NAME
+ ItemStatus = Literal["pending", "approved", "rejected", "edited"]
+ 
+ 
+diff --git a/trc_agents/agents/threat_agent/coverage.py b/trc_agents/agents/threat_agent/coverage.py
+new file mode 100644
+index 0000000..ea0aeb7
+--- /dev/null
++++ b/trc_agents/agents/threat_agent/coverage.py
+@@ -0,0 +1,53 @@
++"""Which attack paths the Threat Agent turns into threats: one per required (asset, property) pair.
++
++This is the selection the stand-alone pipeline (``scripts/scrp_demo.py``, coverage mode) uses,
++and the saved run was made with it. A required pair with no retrieved candidate whose STRIDE
++hint matches the property is returned as a gap: no threat is generated for it, and the gap is
++saved on the threat row, so a reader does not take the absence of a threat as a finding that
++the asset is safe.
++"""
++
++from __future__ import annotations
++
++from typing import Any
++
++PROPERTY_STRIDE = {
++    "confidentiality": "InformationDisclosure",
++    "integrity": "Tampering",
++    "availability": "DenialOfService",
++    "authenticity": "Spoofing",
++}
++
++
++def stride_name(value: Any) -> str:  # noqa: ANN401
++    return str(getattr(value, "value", value))
++
++
++def coverage_paths(
++    agent_input: Any,  # noqa: ANN401
++    candidates: list[Any],
++    per_asset: dict[str, list[Any]],
++    skip: set[tuple[str, str]],
++) -> tuple[list[Any], list[dict[str, str]]]:
++    """One path per required (asset, property) pair that has a retrieved candidate whose STRIDE hint
++    matches the property; the pairs without such a candidate are returned as gaps."""
++    hint_of = {(c.asset_id, c.pattern_id): stride_name(c.stride_hint) for c in candidates}
++    chosen: list[Any] = []
++    gaps: list[dict[str, str]] = []
++    for asset in agent_input.assets:
++        for prop, stride in PROPERTY_STRIDE.items():
++            if not getattr(asset.security_attributes, prop):
++                continue
++            options = [
++                p
++                for p in per_asset.get(asset.asset_id, [])
++                if hint_of.get((asset.asset_id, p.steps[0].pattern_id)) == stride
++                and p.path_id not in {c.path_id for c in chosen}
++            ]
++            if options:
++                chosen.append(options[0])
++            elif not any(
++                a == asset.asset_id and hint_of.get((a, pid)) == stride for (a, pid) in skip
++            ):
++                gaps.append({"asset_id": asset.asset_id, "property": prop, "wanted_stride": stride})
++    return chosen, gaps
+diff --git a/trc_agents/agents/threat_agent/project.py b/trc_agents/agents/threat_agent/project.py
+index c4d5fff..da7abf8 100644
+--- a/trc_agents/agents/threat_agent/project.py
++++ b/trc_agents/agents/threat_agent/project.py
+@@ -49,7 +49,8 @@ class UseCaseSpec(BaseModel):
+             default_factory=list,
+             description=(
+                 "This use case's own asset list, for sources that number assets per use case "
+-                "(Team 1's asset tables do). When given, it is used instead of the product's list."
++                "(the approved asset tables do). When given, it is used instead of the "
++                "product's list."
+             ),
+         ),
+     ]
+diff --git a/trc_agents/docs/Team2_Session_Contract.md b/trc_agents/docs/Team2_Session_Contract.md
+index eead046..a82e4b4 100644
+--- a/trc_agents/docs/Team2_Session_Contract.md
++++ b/trc_agents/docs/Team2_Session_Contract.md
+@@ -24,7 +24,31 @@ The database functions use Team 1's ORM models and Team 1's own helper functions
+ | `risk_agent` | `session_id, usecase, assets, diagrams, threats, versions, previous` | risks with computed scores, no treatment yet |
+ | `compliance_agent` | `session_id, usecase, assets, diagrams, threats, risks, versions` | resistance records for approved risks treated with Reduce |
+ 
+-Each argument is the `content_json` of the newest approved artefact. `versions` is `{"asset": 1, "threat": 1, "risk": 1}`. `llm_meta` for the audit entry is `agent.audit_meta()`, and `prompt_template_version` is a property of the agent.
++Each argument is the `content_json` of the newest approved artefact. `versions` is `{"asset": 1, "threat": 1, "risk": 1}`.
++
++Optional arguments that change what an agent returns:
++
++| Agent | Argument | Default | Meaning |
++|---|---|---|---|
++| `threat_agent` | `coverage` | `True` | One attack path for every required (asset, property) pair that has a retrieved candidate whose STRIDE hint matches the property (confidentiality: InformationDisclosure, integrity: Tampering, availability: DenialOfService, authenticity: Spoofing). Pairs with no such candidate are not turned into threats: they are written to `coverage_gaps` in the payload as `{"asset_id", "property", "wanted_stride"}`, so a missing threat is not read as "the asset is safe". There is no fixed number of threats per asset or per use case in this mode, and `max_paths` is ignored. This is the selection the stand-alone pipeline and the published results use. |
++| `threat_agent` | `coverage=False` | | The old selection for stand-alone use: the best `max_paths` paths (default 12) taken in turn from each asset, with no property check and no `coverage_gaps` (`null`). A path can then be a threat on a property the asset does not require. |
++| `compliance_agent` | `quote_standard` | `True` | Attaches the standard's passage, word for word with its locator, to each record (`standards_quote`). No model is called. `quote_standard=False` leaves it out. |
++| `compliance_agent` | `explain_with_model` | not passed | Deprecated old name of `quote_standard`. It is ignored (it no longer turns the quotation off) and passing it emits a `DeprecationWarning`. |
++
++`personal_data_left_in_prompt` in `audit_meta()` counts personal data still found in a prompt; decimal numbers such as retrieval scores are not counted.
++
++## Helpers for a screen that explains a result
++
++These are plain functions (no database, no model, nothing written). They use the same rating tables and rule base as the agents.
++
++| Function | Gives | For |
++|---|---|---|
++| `agents.team2_contract.explain.rating_tables()` | the risk matrix, the factor values with their points, the feasibility thresholds, the ratings version | "Risk matrix" and "Why this rating" |
++| `agents.team2_contract.explain.rule_sentences()` | one plain sentence per compliance rule (CR-1 to CR-5), the attacker classes and the class table | "Required attacker class" and "Why this rule" (a record's `rule_id` can join rules, for example `CR-2+CR-4`) |
++| `agents.team2_contract.reassess.reassess_risk(item, reviewer=, reason=, impact=, factors=)` | the item re-rated by the tables with the expert's changed impact axes or factors, and an audit entry with the old and the new rating | "Reassess" |
++| `agents.team2_contract.reassess.reassess_in_content(content, threat_id, ...)` | the same for one risk inside a Risk artefact's content; the ranks of that asset's risks are renumbered | "Reassess" |
++
++A reassessment keeps the rule baseline (`baseline_impact`, `baseline_factors`, `baseline_rule_ids`) and the model's earlier changes (`rating_adjustments`, `model_view_note`) on the item. It sets `suggestion_source` to `expert` and `ai_suggested` to false, writes the person's name, reason and what changed into `suggestion_basis`, clears the treatment, the residual risk and the approval, and puts the item back to `pending_human`, because a new rating needs a new treatment decision. It adds no field to the payload. The caller writes the returned audit entry to the audit log; whether a risk that is already approved may be reassessed is decided by the orchestrator (Team 1), not here. `llm_meta` for the audit entry is `agent.audit_meta()`, and `prompt_template_version` is a property of the agent.
+ 
+ ## How approval works (for Team 1 to confirm)
+ 
+diff --git a/trc_agents/docs/team2_session_database/Field_Reference.md b/trc_agents/docs/team2_session_database/Field_Reference.md
+index e83fbca..f55ff26 100644
+--- a/trc_agents/docs/team2_session_database/Field_Reference.md
++++ b/trc_agents/docs/team2_session_database/Field_Reference.md
+@@ -169,7 +169,7 @@ Compliance items exist only for approved risks whose treatment is `Reduce`. With
+ 
+ | Field | Type | Meaning |
+ |---|---|---|
+-| `source` | string | `Team 2 (TRC engine)` |
++| `source` | string | `TRC engine (threat, risk and compliance agents)` (saved runs made before 18 Dec 2026 hold `Team 2 (TRC engine)`) |
+ | `agent` | string | `threat_agent`, `risk_agent`, `compliance_agent` |
+ | `prompt_template_version` | string | `v1.0.0` (Threat), `risk-suggest-v3` (Risk), `deterministic-rationale-v1` (Compliance) |
+ | `llm_provider`, `llm_model` | string, null | `ollama`, `llama3.1:8b`; null for Compliance |
+diff --git a/trc_agents/scrp/team_export.py b/trc_agents/scrp/team_export.py
+index 60c30b2..dc3e9b8 100644
+--- a/trc_agents/scrp/team_export.py
++++ b/trc_agents/scrp/team_export.py
+@@ -20,6 +20,9 @@ from typing import Any
+ 
+ from scrp.state_manager import StateManager
+ 
++#: The name written as the source of the export and of every artefact (shown in the saved JSON).
++SOURCE_NAME = "TRC engine (threat, risk and compliance agents)"
++
+ STRIDE_LETTER = {
+     "Spoofing": "S",
+     "Tampering": "T",
+@@ -280,7 +283,7 @@ def build_export(
+         "session_id": session_id,
+         "project_id": project,
+         "usecase_id": use_case_id,
+-        "_source": "Team 2 (TRC engine)",
++        "_source": SOURCE_NAME,
+     }
+     return {
+         "threats": {**head, "asset_version": asset_version, "threats": threat_rows},
+diff --git a/trc_agents/tests/risk_agent/unit/test_team_export.py b/trc_agents/tests/risk_agent/unit/test_team_export.py
+index d7944b9..9901702 100644
+--- a/trc_agents/tests/risk_agent/unit/test_team_export.py
++++ b/trc_agents/tests/risk_agent/unit/test_team_export.py
+@@ -26,6 +26,7 @@ from agents.risk_agent.schemas import (
+     Treatment,
+     TreatmentDecision,
+ )
++from agents.team2_contract.schemas import SOURCE
+ from agents.threat_agent.router import get_state_manager
+ from scrp.router import router as scrs_router
+ from scrp.state_manager import StateManager
+@@ -154,6 +155,7 @@ class TestShapes:
+         assert first["scenario"] and first["attack_vector"] == "BLE channel"
+         assert second["references"] == [{"source": "ATT&CK", "reference_id": "T1078.001"}]
+         assert first["team2_tid"] == "THR-A" and first["approved_by"] == "Dr. Gaikwad"
++        assert doc["_source"] == SOURCE and "Team" not in doc["_source"]
+ 
+     def test_risks_use_the_effective_level_and_say_who_decided(self, tmp_path: Path) -> None:
+         sm = StateManager(tmp_path / "s.json", actor="Dr. Gaikwad")
+diff --git a/trc_agents/tests/session_contract/test_agents.py b/trc_agents/tests/session_contract/test_agents.py
+index edb7d3d..6c26a5f 100644
+--- a/trc_agents/tests/session_contract/test_agents.py
++++ b/trc_agents/tests/session_contract/test_agents.py
+@@ -10,6 +10,7 @@ import pytest
+ 
+ from agents.team2_contract import ComplianceAgent, RiskAgent, ThreatAgent
+ from agents.team2_contract.base import provider_label
++from agents.threat_agent.schemas import KBCandidate, KBSource, STRIDECategory
+ from common import llm_audit
+ from tests.session_contract.helpers import (
+     INPUTS,
+@@ -131,13 +132,46 @@ class TestThreatAgent:
+         assert sorted(t.id for t in mixed.threats) == ["T2", "T3"]
+ 
+     def test_max_paths_and_skip_limit_what_is_proposed(self) -> None:
+-        one = ThreatAgent(fetch=candidates, generate=fake_generate).run(**INPUTS, max_paths=1)
++        one = ThreatAgent(fetch=candidates, generate=fake_generate).run(**INPUTS, max_paths=1, coverage=False)
+         assert len(one.threats) == 1
+         none = ThreatAgent(fetch=candidates, generate=fake_generate).run(
+             **INPUTS, skip={("AS-1", "CAPEC-94"), ("AS-2", "CWE-345")}
+         )
+         assert none.threats == []
+ 
++    def test_coverage_mode_proposes_only_for_required_properties_and_writes_the_gaps(self) -> None:
++        """Default mode: one path per required (asset, property) pair with a matching STRIDE hint, gaps saved."""
++        record = ThreatAgent(fetch=candidates, generate=fake_generate).run(**INPUTS)
++        assert [(t.asset_ids[0], t.kb_reference) for t in record.threats] == [("AS-1", "CAPEC-94"), ("AS-2", "CWE-345")]
++        assert record.coverage_gaps == [
++            {"asset_id": "AS-1", "property": "availability", "wanted_stride": "DenialOfService"},
++            {"asset_id": "AS-1", "property": "authenticity", "wanted_stride": "Spoofing"},
++            {"asset_id": "AS-2", "property": "confidentiality", "wanted_stride": "InformationDisclosure"},
++        ]
++
++    def test_coverage_mode_does_not_propose_a_property_the_asset_does_not_require(self) -> None:
++        def two_hints(plan: Any) -> list[KBCandidate]:
++            out = []
++            for query in plan.queries:
++                for pattern, hint in (("CAPEC-94", STRIDECategory.TAMPERING), ("CWE-200", STRIDECategory.INFORMATION_DISCLOSURE)):
++                    out.append(
++                        KBCandidate(
++                            pattern_id=pattern, source=KBSource.CAPEC if pattern.startswith("CAPEC") else KBSource.CWE,
++                            title=pattern, description="A pattern from the catalogue.", retrieval_score=0.8,
++                            asset_id=query["asset_id"], stride_hint=hint, mitre_tactics=[],
++                        )
++                    )
++            return out
++
++        loose = ThreatAgent(fetch=two_hints, generate=fake_generate).run(**INPUTS, max_paths=4, coverage=False)
++        assert ("AS-1", "CWE-200") in {(t.asset_ids[0], t.kb_reference) for t in loose.threats}
++        assert loose.coverage_gaps is None
++        tight = ThreatAgent(fetch=two_hints, generate=fake_generate).run(**INPUTS, max_paths=1)
++        assert {(t.asset_ids[0], t.kb_reference) for t in tight.threats} == {
++            ("AS-1", "CAPEC-94"), ("AS-2", "CAPEC-94"), ("AS-2", "CWE-200"),
++        }
++        assert [g["property"] for g in tight.coverage_gaps or []] == ["availability", "authenticity"]
++
+     def test_a_table_without_assets_is_refused(self) -> None:
+         with pytest.raises(ValueError, match="no assets"):
+             ThreatAgent(fetch=candidates, generate=fake_generate).run(
+@@ -259,6 +293,28 @@ class TestComplianceAgent:
+         assert m.ai_rationale is None and "verbatim" in m.justification
+         assert record.confidence == 0.0
+ 
++    def _quoted(self, **extra: Any) -> Any:
++        def explain(record: Any, text: str, rules: Any = None) -> Any:
++            return {"standard": "CC", "doc": "CEM:2022 R1", "locator": "p. 464.1",
++                    "table_row": "14-19 Moderate AVA_VAN.1", "sentence": "Rated by table."}
++
++        threats = approved(threat_content(), "threats", "item_status")
++        return ComplianceAgent(explain=explain).run(
++            session_id=SESSION, usecase=INPUTS["usecase"], diagrams=INPUTS["diagrams"],
++            assets=INPUTS["assets"], threats=threats, risks=self.risks(), **extra,
++        )
++
++    def test_the_standard_is_quoted_by_default_and_not_when_quote_standard_is_false(self) -> None:
++        assert all(m.standards_quote for m in self._quoted().mappings)
++        assert not any(m.standards_quote for m in self._quoted(quote_standard=False).mappings)
++
++    def test_explain_with_model_is_a_deprecated_alias_that_no_longer_switches_the_quotation_off(self) -> None:
++        with pytest.warns(DeprecationWarning, match="quote_standard"):
++            record = self._quoted(explain_with_model=False)
++        assert all(m.standards_quote for m in record.mappings)
++        with pytest.warns(DeprecationWarning):
++            assert all(m.standards_quote for m in self._quoted(explain_with_model=True).mappings)
++
+ 
+ class TestStandardsVersion:
+     def test_the_compliance_payload_carries_the_version_of_the_standards_passages(self) -> None:
+diff --git a/trc_agents/tests/session_contract/test_audit_meta.py b/trc_agents/tests/session_contract/test_audit_meta.py
+index 270645f..59960bc 100644
+--- a/trc_agents/tests/session_contract/test_audit_meta.py
++++ b/trc_agents/tests/session_contract/test_audit_meta.py
+@@ -164,6 +164,14 @@ class TestRedactions:
+         assert meta["redactions"] == 0
+         assert meta["personal_data_left_in_prompt"] >= 1
+ 
++    def test_a_decimal_number_such_as_a_retrieval_score_is_not_counted_as_personal_data(self) -> None:
++        from agents.team2_contract.base import personal_data_found
++
++        assert personal_data_found('"retrieval_score": 0.7886752572260876, "x": 12.5') == 0
++        assert personal_data_found("call 555-123-4567 today") == 1
++        assert personal_data_found("call 555.123.4567 or 5551234567") == 2
++        assert personal_data_found(f"score 0.7886752572260876 and {EMAIL}") == 1
++
+     def test_the_count_cannot_leak_into_a_later_call(self, client: SimpleNamespace) -> None:
+         agent = RiskAgent()
+         with agent.tracking():
+diff --git a/trc_agents/tests/session_contract/test_explain.py b/trc_agents/tests/session_contract/test_explain.py
+new file mode 100644
+index 0000000..289373d
+--- /dev/null
++++ b/trc_agents/tests/session_contract/test_explain.py
+@@ -0,0 +1,34 @@
++"""The tables and rule sentences a screen shows for "Risk matrix", "Why this rating" and "Why this rule"."""
++
++from __future__ import annotations
++
++from agents.compliance_agent.engine import Rules
++from agents.risk_agent.engine import Ratings
++from agents.risk_agent.router import ratings_info
++from agents.team2_contract.explain import rating_tables, rule_sentences
++
++
++class TestRatingTables:
++    def test_it_matches_what_the_risk_router_returns_and_adds_the_points(self) -> None:
++        ratings = Ratings.load()
++        tables = rating_tables(ratings)
++        router = ratings_info(ratings)
++        for key in ("ratings_version", "impact_aggregation", "risk_matrix", "factor_values"):
++            assert tables[key] == router[key], key
++        assert tables["factor_points"]["window"]["difficult"] == 10
++        assert tables["feasibility_thresholds"][0] == {"up_to_points": 13, "feasibility": "High"}
++
++    def test_the_matrix_gives_the_risk_for_an_impact_and_a_feasibility(self) -> None:
++        matrix = rating_tables()["risk_matrix"]
++        assert matrix["Major"]["Medium"]["risk"] == "High"
++        assert matrix["Moderate"]["Low"]["risk"] == "Medium"
++
++
++class TestRuleSentences:
++    def test_every_rule_of_the_rule_base_has_a_plain_sentence(self) -> None:
++        data = rule_sentences(Rules.load())
++        assert sorted(data["sentences"]) == ["CR-1", "CR-2", "CR-3", "CR-4", "CR-5"]
++        assert data["sentences"]["CR-1"] == "A High effective risk needs resistance to Moderate attackers."
++        assert "at least Moderate" in data["sentences"]["CR-4"]
++        assert "criticality is High" in data["sentences"]["CR-5"]
++        assert data["rules_version"] == "v3" and "Moderate" in data["class_table"]
+diff --git a/trc_agents/tests/session_contract/test_neutral_wording.py b/trc_agents/tests/session_contract/test_neutral_wording.py
+new file mode 100644
+index 0000000..918c8f2
+--- /dev/null
++++ b/trc_agents/tests/session_contract/test_neutral_wording.py
+@@ -0,0 +1,46 @@
++"""Nothing the agents put in a payload, and none of the explanation texts, names a team: the system is shown as one."""
++
++from __future__ import annotations
++
++import json
++import re
++
++from agents.team2_contract import ComplianceAgent, ThreatAgent
++from agents.team2_contract.explain import rating_tables, rule_sentences
++from agents.team2_contract.reassess import reassess_risk
++from agents.team2_contract.schemas import SOURCE
++from tests.session_contract import test_agents as agents_tests
++from tests.session_contract.helpers import INPUTS, candidates, fake_generate
++
++TEAM = re.compile(r"\bTeams? ?[123]\b|\bteam[123]\b|Infineon|\bcompany\b", re.IGNORECASE)
++
++
++def names(text: str) -> list[str]:
++    return TEAM.findall(text)
++
++
++def test_the_payload_source_names_the_engine_not_a_team() -> None:
++    assert not names(SOURCE) and "TRC engine" in SOURCE
++
++
++def test_no_payload_text_of_the_three_agents_names_a_team() -> None:
++    threats = json.loads(ThreatAgent(fetch=candidates, generate=fake_generate).run(**INPUTS).model_dump_json())
++    risks = agents_tests.TestRiskAgent().run()
++    mappings = json.loads(
++        ComplianceAgent(explain=lambda *_a, **_k: None)
++        .run(
++            session_id=INPUTS["session_id"], usecase=INPUTS["usecase"], diagrams=INPUTS["diagrams"],
++            assets=INPUTS["assets"], threats=agents_tests.approved(agents_tests.threat_content(), "threats", "item_status"),
++            risks=agents_tests.TestComplianceAgent().risks(),
++        )
++        .model_dump_json()
++    )
++    for payload in (threats, risks, mappings):
++        assert names(json.dumps(payload)) == []
++
++
++def test_the_explanation_helpers_and_a_reassessment_name_no_team() -> None:
++    assert names(json.dumps(rating_tables())) == [] and names(json.dumps(rule_sentences())) == []
++    item = agents_tests.TestRiskAgent().run()["risks"][0]
++    new, audit = reassess_risk(item, reviewer="Test Reviewer", reason="reached in person only", factors={"window": "difficult"})
++    assert names(json.dumps(new)) == [] and names(json.dumps(audit)) == []
+diff --git a/trc_agents/tests/session_contract/test_reassess.py b/trc_agents/tests/session_contract/test_reassess.py
+new file mode 100644
+index 0000000..ed4b4a3
+--- /dev/null
++++ b/trc_agents/tests/session_contract/test_reassess.py
+@@ -0,0 +1,107 @@
++"""Reassessing one risk: the tables re-rate it, the baseline stays, the source is the expert."""
++
++from __future__ import annotations
++
++import copy
++from typing import Any
++
++import pytest
++
++from agents.risk_agent.engine import RatingsError
++from agents.team2_contract.reassess import reassess_in_content, reassess_risk
++from tests.session_contract.test_agents import TestRiskAgent
++
++WHO = "Test Reviewer"
++WHY = "the lock can only be reached in person"
++
++
++def content() -> dict[str, Any]:
++    return TestRiskAgent().run()
++
++
++class TestReassessRisk:
++    def test_the_tables_re_rate_the_risk_and_the_source_becomes_the_expert(self) -> None:
++        item = content()["risks"][0]
++        assert (item["attack_feasibility"], item["risk"], item["feasibility_points"]) == ("Medium", "High", 18)
++        new, _ = reassess_risk(item, reviewer=WHO, reason=WHY, factors={"window": "difficult", "equipment": "bespoke"})
++        assert new["feasibility_factors"]["window"] == "difficult" and new["feasibility_factors"]["equipment"] == "bespoke"
++        assert (new["feasibility_points"], new["attack_feasibility"], new["risk"]) == (27, "Low", "Medium")
++        assert new["suggestion_source"] == "expert" and new["ai_suggested"] is False
++        assert WHO in new["suggestion_basis"] and WHY in new["suggestion_basis"]
++        assert "window moderate to difficult" in new["suggestion_basis"]
++        assert "Risk matrix: Major impact with Low feasibility gives Medium risk." in new["justification"]
++
++    def test_an_impact_axis_can_be_changed_too(self) -> None:
++        item = content()["risks"][0]
++        new, _ = reassess_risk(item, reviewer=WHO, reason=WHY, impact={"operational": "Moderate"})
++        assert new["overall_impact"] == "Moderate" and new["impact"]["operational"] == "Moderate"
++        assert new["feasibility_factors"] == item["feasibility_factors"]
++
++    def test_the_baseline_and_what_the_model_changed_stay_on_the_record(self) -> None:
++        item = content()["risks"][0]
++        item.update(
++            baseline_factors=item["feasibility_factors"], baseline_rule_ids=["IB-1", "FB-1"],
++            baseline_impact=item["impact"], model_view_note="model's view, not a rating",
++            rating_adjustments=[{"item": "window", "span": None, "reason": "attack_vector", "accepted": False,
++                                 "to_value": "moderate", "note_only": False, "from_value": "easy",
++                                 "span_field": None, "rejected_because": "no evidence in record"}],
++        )
++        new, _ = reassess_risk(item, reviewer=WHO, reason=WHY, factors={"window": "difficult"})
++        for key in ("baseline_factors", "baseline_rule_ids", "baseline_impact", "model_view_note", "rating_adjustments"):
++            assert new[key] == item[key], key
++
++    def test_the_treatment_and_the_decision_are_cleared_for_a_new_decision(self) -> None:
++        item = content()["risks"][0]
++        item.update(status="approved", approved_by="Someone", treatment="Reduce", treatment_rationale="x",
++                    residual_risk="Low", residual_basis="y", adjusted_risk="Low", adjustment_reason="z")
++        new, _ = reassess_risk(item, reviewer=WHO, reason=WHY, factors={"window": "difficult"})
++        assert new["status"] == "pending_human" and new["approved_by"] is None
++        for key in ("treatment", "treatment_rationale", "residual_risk", "residual_basis", "adjusted_risk"):
++            assert new[key] is None, key
++
++    def test_the_audit_entry_names_the_old_and_the_new_rating(self) -> None:
++        item = content()["risks"][0]
++        original = copy.deepcopy(item)
++        new, audit = reassess_risk(item, reviewer=WHO, reason=WHY, factors={"window": "difficult"})
++        assert item == original, "the input item must not be changed"
++        assert audit["action"] == "risk_reassess" and audit["reviewer"] == WHO and audit["reason"] == WHY
++        assert audit["item_id"] == "T1" and audit["team2_tid"] == item["tid"]
++        assert audit["from"]["risk"] == "High" and audit["to"]["risk"] == new["risk"]
++        assert audit["from"]["suggestion_source"] == "llm" and audit["to"]["suggestion_source"] == "expert"
++        assert audit["from"]["feasibility_factors"]["window"] == "moderate"
++        assert audit["to"]["feasibility_factors"]["window"] == "difficult"
++
++    @pytest.mark.parametrize(
++        ("kwargs", "message"),
++        [
++            ({"reviewer": "", "reason": WHY, "factors": {"window": "difficult"}}, "name"),
++            ({"reviewer": WHO, "reason": "no", "factors": {"window": "difficult"}}, "reason"),
++            ({"reviewer": WHO, "reason": WHY}, "at least one"),
++            ({"reviewer": WHO, "reason": WHY, "factors": {"window": "moderate"}}, "nothing changed"),
++        ],
++    )
++    def test_a_reassessment_needs_a_name_a_reason_and_a_change(self, kwargs: dict[str, Any], message: str) -> None:
++        with pytest.raises(ValueError, match=message):
++            reassess_risk(content()["risks"][0], **kwargs)
++
++    def test_a_value_outside_the_tables_is_refused(self) -> None:
++        with pytest.raises(RatingsError, match="window"):
++            reassess_risk(content()["risks"][0], reviewer=WHO, reason=WHY, factors={"window": "invisible"})
++
++
++class TestReassessInContent:
++    def test_the_risks_of_the_same_asset_are_renumbered(self) -> None:
++        data = content()
++        first = data["risks"][0]
++        second = {**copy.deepcopy(first), "tid": "THR-OTHER", "threat_id": "T9", "risk_id": "RISK-THR-OTHER"}
++        data["risks"] = [first, second]
++        assert [r["rank_in_asset"] for r in data["risks"]] == [1, 1]
++        out, audit = reassess_in_content(data, "T1", reviewer=WHO, reason=WHY,
++                                         factors={"window": "difficult", "equipment": "bespoke"})
++        ranks = {r["threat_id"]: (r["risk"], r["rank_in_asset"]) for r in out["risks"]}
++        assert ranks == {"T1": ("Medium", 2), "T9": ("High", 1)}
++        assert audit["item_id"] == "T1" and out is not data
++
++    def test_an_unknown_threat_is_refused(self) -> None:
++        with pytest.raises(ValueError, match="T99 is not a risk"):
++            reassess_in_content(content(), "T99", reviewer=WHO, reason=WHY, factors={"window": "difficult"})
